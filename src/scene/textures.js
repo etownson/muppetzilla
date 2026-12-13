@@ -464,8 +464,8 @@ export function createAntronFleeceTextures(baseColorHex = '#e66a24', secondaryHe
 }
 
 /**
- * Create a realistic sunlit daytime sky dome equirectangular canvas texture
- * (used for both scene background and PMREM reflection environment map!)
+ * Create a dramatic golden-hour blockbuster daytime sky dome equirectangular texture
+ * (used for both scene background and PMREM glass-tower reflection environment map!)
  */
 export function createDaySkyTexture() {
   const w = 1024;
@@ -473,44 +473,45 @@ export function createDaySkyTexture() {
   const canvas = createCanvas(w, h);
   const ctx = canvas.getContext('2d');
 
-  // Atmospheric vertical sky gradient
+  // Rich cinematic late-afternoon sky gradient (deep cobalt zenith -> warm amber horizon)
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, '#1f5ea8'); // Deep zenith blue
-  grad.addColorStop(0.28, '#4e8fd1');
-  grad.addColorStop(0.47, '#9ec5e6');
-  grad.addColorStop(0.51, '#dbe6ee'); // Urban horizon haze
-  grad.addColorStop(0.54, '#8d969e'); // Distant city silhouette haze
-  grad.addColorStop(1.0, '#44484d'); // Ground bounce
+  grad.addColorStop(0.0, '#133769'); // Deep cinema zenith blue
+  grad.addColorStop(0.26, '#366ea8');
+  grad.addColorStop(0.43, '#8fb4d4');
+  grad.addColorStop(0.49, '#f2cfa8'); // Golden-hour metropolitan horizon glow
+  grad.addColorStop(0.52, '#d6b394');
+  grad.addColorStop(0.56, '#6e7680'); // Distant skyline haze
+  grad.addColorStop(1.0, '#2e333a'); // Warm-shaded asphalt bounce
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Soft sunlit cumulus clouds in upper hemisphere
-  for (let i = 0; i < 42; i++) {
-    const cx = (i * 119 + 40) % w;
-    const cy = 65 + ((i * 53) % 155);
-    const rx = 38 + (i % 5) * 24;
+  // Warm rim-lit cumulus clouds drifting across upper sky
+  for (let i = 0; i < 46; i++) {
+    const cx = (i * 119 + 35) % w;
+    const cy = 62 + ((i * 53) % 160);
+    const rx = 42 + (i % 5) * 26;
     const ry = 12 + (i % 4) * 7;
-    const cg = ctx.createRadialGradient(cx, cy - ry * 0.2, 4, cx, cy, rx);
-    cg.addColorStop(0, 'rgba(255, 253, 248, 0.72)');
-    cg.addColorStop(0.5, 'rgba(240, 246, 252, 0.35)');
-    cg.addColorStop(1, 'rgba(240, 246, 252, 0.0)');
+    const cg = ctx.createRadialGradient(cx, cy - ry * 0.25, 4, cx, cy, rx);
+    cg.addColorStop(0, 'rgba(255, 244, 224, 0.78)');
+    cg.addColorStop(0.5, 'rgba(244, 220, 198, 0.36)');
+    cg.addColorStop(1, 'rgba(244, 220, 198, 0.0)');
     ctx.fillStyle = cg;
     ctx.beginPath();
     ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Bright sun disc glow
-  const sx = w * 0.22;
-  const sy = h * 0.24;
-  const sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, 95);
-  sg.addColorStop(0, 'rgba(255, 255, 242, 1.0)');
-  sg.addColorStop(0.18, 'rgba(255, 248, 220, 0.8)');
-  sg.addColorStop(0.5, 'rgba(255, 232, 185, 0.22)');
-  sg.addColorStop(1, 'rgba(255, 232, 185, 0.0)');
+  // Dramatic low-angle golden sun disc glow
+  const sx = w * 0.20;
+  const sy = h * 0.34;
+  const sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, 130);
+  sg.addColorStop(0, 'rgba(255, 252, 236, 1.0)');
+  sg.addColorStop(0.16, 'rgba(255, 228, 172, 0.85)');
+  sg.addColorStop(0.48, 'rgba(255, 192, 128, 0.28)');
+  sg.addColorStop(1, 'rgba(255, 192, 128, 0.0)');
   ctx.fillStyle = sg;
   ctx.beginPath();
-  ctx.arc(sx, sy, 95, 0, Math.PI * 2);
+  ctx.arc(sx, sy, 130, 0, Math.PI * 2);
   ctx.fill();
 
   const tex = new THREE.CanvasTexture(canvas);

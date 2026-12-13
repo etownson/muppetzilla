@@ -26,7 +26,7 @@ export const MATERIAL_PROFILES = {
     id: 'authentic',
     name: 'Authentic Muppet Construction',
     shortName: 'Dry Polyfoam & Fleece',
-    subtitle: 'Reticulated polyurethane foam shell, Antron fleece skin, Dacron poly-fil, ping-pong styrene eyes',
+    subtitle: 'Reticulated polyurethane foam shell, Antron fleece skin, Dacron poly-fil, felt jaw & hollow styrene eyes',
     // Bulk properties of an 80 ft hollow foam + poly-fil puppet (~520 m^3 enclosed volume)
     enclosedVolumeM3: 520,
     foamShellFraction: 0.22,
@@ -35,7 +35,7 @@ export const MATERIAL_PROFILES = {
     polyfilDensityKgM3: 12, // Dacron batting
     skinAreaM2: 430,
     fleeceDensityKgM2: 0.32, // Antron fleece
-    hardwareMassKg: 260, // Mouthplate, hollow styrene eyes, thin spring-steel arm rods
+    hardwareMassKg: 190, // Flexible mouthplate, hollow styrene eyes, stitched buttons/buckle
     waterAbsorptionKg: 0,
     // Mechanical foam parameters
     youngsModulusKPa: 28, // Soft open-cell polyfoam ~15-60 kPa
@@ -60,7 +60,7 @@ export const MATERIAL_PROFILES = {
     polyfilDensityKgM3: 12,
     skinAreaM2: 430,
     fleeceDensityKgM2: 0.32,
-    hardwareMassKg: 260,
+    hardwareMassKg: 190,
     waterAbsorptionKg: 27500, // ~27.5 metric tons of trapped rainwater in open-cell foam!
     youngsModulusKPa: 72, // Water-filled pores add hydraulic resistance during rapid impact
     plateauStressKPa: 38, // Hydraulic squeeze stress spikes under fast impact
@@ -168,7 +168,7 @@ export function computePuppetSpecs(profileKey = 'authentic') {
   const fistMassKg = totalMassKg * 0.085; // Fluffy arm + hand
   const footMassKg = totalMassKg * 0.22; // Leg + weight transfer
   const torsoMassKg = totalMassKg * 0.58; // Body slam
-  const armRodTipMassKg = p.id === 'authentic' ? 42 : totalMassKg * 0.04; // Thin spring-steel arm rod
+  const kneeElbowMassKg = totalMassKg * 0.06; // Glancing plush knee/elbow clip on a streetlamp pole
 
   return {
     profile: p,
@@ -179,7 +179,7 @@ export function computePuppetSpecs(profileKey = 'authentic') {
     fistMassKg,
     footMassKg,
     torsoMassKg,
-    armRodTipMassKg,
+    kneeElbowMassKg,
     footAreaM2,
   };
 }
@@ -222,11 +222,11 @@ export function solveImpact({
     // An 80ft hollow foam torso (~7.8m diameter) flattens & wraps over a huge ~48 m^2 cushion patch!
     area = Math.max(contactAreaM2, p.id === 'denseKaiju' ? 22.0 : 48.0);
     thickness = p.id === 'denseKaiju' ? 1.6 : 4.8;
-  } else if (bodyPart === 'armRod') {
-    effectiveMass = specs.armRodTipMassKg;
-    area = 0.08; // Concentrated spring-steel rod contact!
-    thickness = 0.05;
-    isRigidHardware = true;
+  } else if (bodyPart === 'knee' || bodyPart === 'armRod') {
+    // Glancing plush knee/leg wrap around a thin streetlamp pole
+    effectiveMass = specs.kneeElbowMassKg;
+    area = p.id === 'denseKaiju' ? 1.2 : 3.2;
+    thickness = p.id === 'denseKaiju' ? 0.6 : 2.6;
   }
 
   // Aerodynamic drag reduces effective punch speed slightly for lightweight fuzzy limbs

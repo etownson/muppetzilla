@@ -3,11 +3,15 @@ import { createAntronFleeceTextures } from './textures.js';
 import { solveImpact, computeAirGustMS, MATERIAL_PROFILES, GRAVITY } from '../physics/muppetPhysics.js';
 
 /**
- * Builds a hyper-tactile 80-foot (24.38 m) tall Henson/Muppet-style monster puppet
- * with Antron fleece sheen, instanced shaggy fur tufts, split hinged foam mouth + tongue,
- * glossy hollow ping-pong-ball eyes with jiggling pupils, expressive foam eyebrows,
- * floppy 4-finger foam hands, subtle spring-steel puppet arm rods, AND full 3D ballistic
- * airborne flight, tumbling, skyscraper wall rebounds, and plush ground bounces!
+ * Anthropomorphic 80-foot (24.38 m) Muppet-material Titan!
+ *
+ * Constructed from authentic Muppet materials (Antron fleece, reticulated open-cell
+ * polyurethane foam, Dacron poly-fil, stitched felt garments, hollow styrene eyes,
+ * split felt jaw) — with NO puppeteer arm-rods or rod-puppet wobble.
+ *
+ * Features full humanoid skeletal articulation (pelvis, spine, chest, neck, hips,
+ * knees, ankles, shoulders, elbows, curling fists) driven by athletic human-like
+ * biomechanics plus true 3D ballistic flight, skyscraper rebounds, and foam bounces.
  */
 export class MuppetPuppet {
   constructor(scene, config) {
@@ -19,31 +23,37 @@ export class MuppetPuppet {
     this.noseColor = config.noseColor;
     this.accentColor = config.accentColor;
     this.browColor = config.browColor;
+    this.vestColor = config.vestColor;
+    this.pantsColor = config.pantsColor;
+    this.shoeColor = config.shoeColor;
     this.hasEars = !!config.hasEars;
     this.hasBowtie = !!config.hasBowtie;
-    this.hasBoa = !!config.hasBoa;
+    this.hasCollar = !!config.hasCollar;
 
-    // World footprint root (X, 0, Z) + facing yaw
+    // World footprint root (X, 0, Z) + yaw
     this.root = new THREE.Group();
     this.root.position.set(config.startX, 0, config.startZ);
     this.root.rotation.y = config.startRot || 0;
     this.scene.add(this.root);
 
-    // 3D Ballistic Center-of-Mass Physics State!
-    this.comY = 11.5; // Center of mass height (~half of 24.38m body)
-    this.vel = new THREE.Vector3(); // Full 3D linear velocity (m/s)
+    // 3D Ballistic Center-of-Mass Physics State
+    this.comY = 11.8;
+    this.vel = new THREE.Vector3();
     this.targetPos = new THREE.Vector3(config.startX, 0, config.startZ);
     this.facingAngle = config.startRot || 0;
-    this.walkPhase = Math.random() * Math.PI * 2;
+    this.lookTarget = new THREE.Vector3(0, 14, 0);
+    this.runPhase = Math.random() * Math.PI * 2;
+    this.breathPhase = Math.random() * Math.PI * 2;
 
-    // Ballistic / Ragdoll-Tumble / Grappled state
-    this.physicsMode = 'grounded'; // 'grounded' | 'airborne' | 'tumbled' | 'grappled'
-    this.tumbleX = 0; // Pitch around COM (rad)
-    this.tumbleZ = 0; // Roll around COM (rad)
+    // Ballistic / Tumble / Grappled / Athletic Get-Up state
+    this.physicsMode = 'grounded'; // 'grounded' | 'airborne' | 'tumbled' | 'gettingUp' | 'grappled'
+    this.tumbleX = 0;
+    this.tumbleZ = 0;
     this.tumbleVelX = 0;
     this.tumbleVelZ = 0;
     this.spinVelY = 0;
     this.recoveryTimer = 0;
+    this.getUpProgress = 0;
     this.wallHitCooldown = 0;
     this.groundBounceCount = 0;
     this.lintTrailTimer = 0;
@@ -53,239 +63,379 @@ export class MuppetPuppet {
     this.leftFistSquish = 0;
     this.rightFistSquish = 0;
     this.headWobble = { x: 0, z: 0, vx: 0, vz: 0 };
-    this.mouthOpen = 0.25;
+    this.mouthOpen = 0.14;
     this.mouthVel = 0;
     this.eyeJiggle = { x: 0, y: 0, vx: 0, vy: 0 };
     this.browAnger = 0.65;
-    this.armFlailIntensity = 0.4;
 
-    // Current limb pose targets & smoothed values
-    this.pose = {
-      lArmPitch: 0.2, lArmRoll: 0.35, lElbow: 0.4,
-      rArmPitch: 0.2, rArmRoll: -0.35, rElbow: 0.4,
-      torsoLeanX: 0, torsoLeanZ: 0, torsoTwist: 0,
-      lLegPitch: 0, rLegPitch: 0,
-    };
+    // Target & smoothed humanoid joint angles (athletic human-like interpolation!)
+    this.targetPose = this._makeNeutralPose();
+    this.curPose = this._makeNeutralPose();
 
-    // Track previous world positions of hands to compute real velocity!
     this.prevRightHandWorld = new THREE.Vector3();
     this.prevLeftHandWorld = new THREE.Vector3();
     this.rightHandVel = new THREE.Vector3();
     this.leftHandVel = new THREE.Vector3();
 
     this.materials = {};
-    this._buildPuppetMesh();
+    this._buildAnthropomorphicMesh();
 
     this.root.updateMatrixWorld(true);
     this.rightHandPivot.getWorldPosition(this.prevRightHandWorld);
     this.leftHandPivot.getWorldPosition(this.prevLeftHandWorld);
   }
 
-  _buildPuppetMesh() {
+  _makeNeutralPose() {
+    return {
+      pelvisDrop: 0.42, // Athletic slight knee bend (meters)
+      pelvisYaw: 0,
+      spinePitch: 0.10,
+      spineRoll: 0,
+      spineTwist: 0,
+      lHipX: -0.32, lHipZ: -0.06, lKnee: 0.62, lAnkle: -0.26,
+      rHipX: -0.24, rHipZ: 0.06, rKnee: 0.52, rAnkle: -0.24,
+      lShoulderX: -0.95, lShoulderZ: 0.32, lElbow: -1.45, lFist: 0.85,
+      rShoulderX: -1.05, rShoulderZ: -0.32, rElbow: -1.55, rFist: 0.85,
+      neckPitch: 0.0, neckYaw: 0.0,
+    };
+  }
+
+  _buildAnthropomorphicMesh() {
     const fleeceTex = createAntronFleeceTextures(this.primaryColor, this.secondaryColor);
 
-    // Authentic Antron Fleece PBR Material with velvet backlit sheen!
+    // Rich sunlit Antron Fleece PBR material with warm fuzzy rim-sheen!
     const fleeceMat = new THREE.MeshPhysicalMaterial({
       map: fleeceTex.map,
       bumpMap: fleeceTex.bumpMap,
-      bumpScale: 0.22,
+      bumpScale: 0.24,
       roughness: 0.92,
       metalness: 0.0,
       sheen: 1.0,
-      sheenRoughness: 0.72,
-      sheenColor: new THREE.Color(this.primaryColor).lerp(new THREE.Color(0xffffff), 0.45),
+      sheenRoughness: 0.68,
+      sheenColor: new THREE.Color(this.primaryColor).lerp(new THREE.Color(0xfff4e0), 0.52),
     });
     this.materials.fleece = fleeceMat;
 
     const furTuftMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(this.primaryColor).lerp(new THREE.Color(this.secondaryColor), 0.25),
+      color: new THREE.Color(this.primaryColor).lerp(new THREE.Color(this.secondaryColor), 0.22),
       roughness: 0.94,
-      sheen: 0.9,
-      sheenRoughness: 0.75,
-      sheenColor: new THREE.Color(0xffffff),
+      sheen: 0.95,
+      sheenRoughness: 0.72,
+      sheenColor: new THREE.Color(0xfff5e6),
     });
     this.materials.furTuft = furTuftMat;
 
-    const feltMouthMat = new THREE.MeshStandardMaterial({ color: 0x5c0d16, roughness: 0.96 });
-    const tongueMat = new THREE.MeshStandardMaterial({ color: 0xe85d75, roughness: 0.88 });
+    // Stitched heavy wool-felt anthropomorphic garments
+    const vestMat = new THREE.MeshPhysicalMaterial({
+      color: this.vestColor,
+      roughness: 0.88,
+      metalness: 0.04,
+      sheen: 0.65,
+      sheenRoughness: 0.8,
+      sheenColor: new THREE.Color(0xdbe5f0),
+    });
+    this.materials.vest = vestMat;
+
+    const pantsMat = new THREE.MeshPhysicalMaterial({
+      color: this.pantsColor,
+      roughness: 0.9,
+      sheen: 0.45,
+      sheenRoughness: 0.85,
+    });
+    this.materials.pants = pantsMat;
+
+    const shoeMat = new THREE.MeshStandardMaterial({ color: this.shoeColor, roughness: 0.76 });
+    const soleMat = new THREE.MeshStandardMaterial({ color: 0xebe6dc, roughness: 0.88 });
+    const beltMat = new THREE.MeshStandardMaterial({ color: 0x26211e, roughness: 0.65 });
+    const buckleMat = new THREE.MeshStandardMaterial({ color: 0xd9a838, roughness: 0.35, metalness: 0.6 });
+
+    const feltMouthMat = new THREE.MeshStandardMaterial({ color: 0x4f0a13, roughness: 0.96 });
+    const tongueMat = new THREE.MeshStandardMaterial({ color: 0xe65c73, roughness: 0.88 });
     const noseMat = new THREE.MeshPhysicalMaterial({
       color: this.noseColor,
-      roughness: 0.86,
-      sheen: 0.85,
+      roughness: 0.84,
+      sheen: 0.88,
       sheenColor: new THREE.Color(0xffffff),
     });
     const browMat = new THREE.MeshPhysicalMaterial({
       color: this.browColor,
       roughness: 0.92,
-      sheen: 0.9,
+      sheen: 0.92,
       sheenColor: new THREE.Color(0xffffff),
     });
     const accentMat = new THREE.MeshPhysicalMaterial({
       color: this.accentColor,
-      roughness: 0.82,
+      roughness: 0.8,
       sheen: 0.8,
       sheenColor: new THREE.Color(0xffffff),
     });
     const eyeWhiteMat = new THREE.MeshPhysicalMaterial({
-      color: 0xfafaf5,
+      color: 0xfbfaf5,
       roughness: 0.14,
       metalness: 0.02,
       clearcoat: 0.85,
       clearcoatRoughness: 0.12,
     });
-    const pupilMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.95 });
-    const rodMat = new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.35, metalness: 0.82 });
+    const pupilMat = new THREE.MeshStandardMaterial({ color: 0x101012, roughness: 0.95 });
 
-    // Center-of-mass pivot enables true 3D end-over-end airborne tumbling & horizontal slams!
+    // Center-of-mass pivot for airborne tumbling & slams
     this.tumblePivot = new THREE.Group();
-    this.tumblePivot.position.set(0, 11.5, 0);
+    this.tumblePivot.position.set(0, 11.8, 0);
     this.root.add(this.tumblePivot);
 
-    // Soft-body squash-and-stretch centered at COM
     this.bodySquashGroup = new THREE.Group();
     this.tumblePivot.add(this.bodySquashGroup);
 
-    // Offset so local y=0 is the bottom of the giant plush feet!
     this.modelOffset = new THREE.Group();
-    this.modelOffset.position.set(0, -11.5, 0);
+    this.modelOffset.position.set(0, -11.8, 0);
     this.bodySquashGroup.add(this.modelOffset);
 
-    // ---- 1. LEGS & GIANT PLUSH FEET (0m -> 8.6m) ----
+    // ---- 1. ARTICULATED PELVIS (y = 10.6m standing upright) ----
+    this.pelvisPivot = new THREE.Group();
+    this.pelvisPivot.position.set(0, 10.6, 0);
+    this.modelOffset.add(this.pelvisPivot);
+
+    const pelvisMesh = new THREE.Mesh(new THREE.SphereGeometry(3.0, 18, 14), pantsMat);
+    pelvisMesh.scale.set(1.16, 0.78, 0.92);
+    pelvisMesh.position.y = 0.25;
+    pelvisMesh.castShadow = true;
+    pelvisMesh.receiveShadow = true;
+    this.pelvisPivot.add(pelvisMesh);
+
+    // Stitched felt belt & brass buckle
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(3.25, 3.25, 0.72, 20), beltMat);
+    belt.scale.set(1.06, 1, 0.86);
+    belt.position.y = 1.1;
+    belt.castShadow = true;
+    this.pelvisPivot.add(belt);
+
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.88, 0.35), buckleMat);
+    buckle.position.set(0, 1.1, 2.75);
+    this.pelvisPivot.add(buckle);
+
+    // ---- 2. FULL TWO-SEGMENT ARTICULATED HUMANOID LEGS (HIP -> KNEE -> ANKLE -> SNEAKER!) ----
     const buildLeg = (side) => {
       const hip = new THREE.Group();
-      hip.position.set(side * 2.15, 8.6, 0);
+      hip.position.set(side * 1.95, -0.2, 0);
 
-      const legMesh = new THREE.Mesh(new THREE.CapsuleGeometry(1.38, 4.4, 8, 16), fleeceMat);
-      legMesh.position.y = -3.3;
-      legMesh.castShadow = true;
-      legMesh.receiveShadow = true;
-      hip.add(legMesh);
+      // Muscular-plush felt trouser thigh (4.6m long)
+      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(1.38, 2.5, 8, 16), pantsMat);
+      thigh.position.y = -2.25;
+      thigh.castShadow = true;
+      thigh.receiveShadow = true;
+      hip.add(thigh);
 
+      // Knee joint
+      const knee = new THREE.Group();
+      knee.position.set(0, -4.6, 0);
+      hip.add(knee);
+
+      const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(1.22, 12, 10), pantsMat);
+      kneeCap.position.set(0, 0, 0.22);
+      knee.add(kneeCap);
+
+      // Lower leg: rolled trouser cuff + shaggy Antron fleece ankle/calf (4.6m long)
+      const calfUpper = new THREE.Mesh(new THREE.CapsuleGeometry(1.18, 1.5, 8, 14), pantsMat);
+      calfUpper.position.y = -1.4;
+      calfUpper.castShadow = true;
+      knee.add(calfUpper);
+
+      const calfLower = new THREE.Mesh(new THREE.CapsuleGeometry(1.02, 1.8, 8, 14), fleeceMat);
+      calfLower.position.y = -3.1;
+      calfLower.castShadow = true;
+      calfLower.receiveShadow = true;
+      knee.add(calfLower);
+
+      // Ankle joint
+      const ankle = new THREE.Group();
+      ankle.position.set(0, -4.5, 0);
+      knee.add(ankle);
+
+      // Oversized stitched plush canvas high-top sneaker (4.4m long — taxi-sized!)
       const footGroup = new THREE.Group();
-      footGroup.position.set(0, -7.2, 0.95);
-      const footMain = new THREE.Mesh(new THREE.SphereGeometry(1.75, 16, 12), fleeceMat);
-      footMain.scale.set(0.84, 0.72, 1.38);
-      footMain.castShadow = true;
-      footMain.receiveShadow = true;
-      footGroup.add(footMain);
+      footGroup.position.set(0, -0.62, 0.88);
 
-      for (const tx of [-0.82, 0, 0.82]) {
-        const toe = new THREE.Mesh(new THREE.SphereGeometry(0.62, 10, 8), fleeceMat);
-        toe.position.set(tx, -0.25, 2.05 - Math.abs(tx) * 0.25);
-        toe.scale.set(0.9, 0.85, 1.15);
-        toe.castShadow = true;
-        footGroup.add(toe);
-      }
-      hip.add(footGroup);
-      return { hip, footGroup };
+      const shoeUpper = new THREE.Mesh(new THREE.CapsuleGeometry(1.18, 1.85, 8, 14), shoeMat);
+      shoeUpper.rotation.x = Math.PI / 2;
+      shoeUpper.scale.set(1.05, 1.0, 0.82);
+      shoeUpper.position.y = 0.05;
+      shoeUpper.castShadow = true;
+      shoeUpper.receiveShadow = true;
+      footGroup.add(shoeUpper);
+
+      const toeCap = new THREE.Mesh(new THREE.SphereGeometry(1.18, 14, 10), soleMat);
+      toeCap.scale.set(1.04, 0.68, 0.92);
+      toeCap.position.set(0, -0.05, 1.48);
+      toeCap.castShadow = true;
+      footGroup.add(toeCap);
+
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.42, 4.3), soleMat);
+      sole.position.set(0, -0.52, 0.08);
+      sole.castShadow = true;
+      sole.receiveShadow = true;
+      footGroup.add(sole);
+
+      ankle.add(footGroup);
+      return { hip, knee, ankle, footGroup };
     };
 
     const leftLeg = buildLeg(-1);
     const rightLeg = buildLeg(1);
     this.leftHip = leftLeg.hip;
-    this.rightHip = rightLeg.hip;
+    this.leftKnee = leftLeg.knee;
+    this.leftAnkle = leftLeg.ankle;
     this.leftFoot = leftLeg.footGroup;
+
+    this.rightHip = rightLeg.hip;
+    this.rightKnee = rightLeg.knee;
+    this.rightAnkle = rightLeg.ankle;
     this.rightFoot = rightLeg.footGroup;
-    this.modelOffset.add(this.leftHip, this.rightHip);
 
-    // ---- 2. PEAR-SHAPED HOLLOW FOAM TORSO (8.2m -> 17.6m) ----
-    this.torsoPivot = new THREE.Group();
-    this.torsoPivot.position.set(0, 8.6, 0);
-    this.modelOffset.add(this.torsoPivot);
+    this.pelvisPivot.add(this.leftHip, this.rightHip);
 
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(4.0, 20, 16), fleeceMat);
-    belly.position.set(0, 3.2, 0.3);
-    belly.scale.set(1.06, 1.12, 0.96);
-    belly.castShadow = true;
-    belly.receiveShadow = true;
-    this.torsoPivot.add(belly);
+    // ---- 3. ARTICULATED SPINE & ATHLETIC BROAD-SHOULDERED CHEST (y = 10.6m -> 19.2m) ----
+    this.spinePivot = new THREE.Group();
+    this.spinePivot.position.set(0, 1.2, 0);
+    this.pelvisPivot.add(this.spinePivot);
 
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(3.45, 20, 16), fleeceMat);
-    chest.position.set(0, 6.6, 0.05);
-    chest.scale.set(1.08, 1.06, 0.92);
-    chest.castShadow = true;
-    chest.receiveShadow = true;
-    this.torsoPivot.add(chest);
+    // Tapered athletic plush abdomen / lower ribcage
+    const abdomen = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 2.85, 3.4, 18), fleeceMat);
+    abdomen.scale.set(1.05, 1, 0.85);
+    abdomen.position.y = 1.6;
+    abdomen.castShadow = true;
+    abdomen.receiveShadow = true;
+    this.spinePivot.add(abdomen);
 
-    this._addShaggyFurTufts(this.torsoPivot, furTuftMat, 220, { rx: 3.9, ry: 4.5, rz: 3.5, cy: 4.7 });
+    this.chestPivot = new THREE.Group();
+    this.chestPivot.position.set(0, 3.2, 0);
+    this.spinePivot.add(this.chestPivot);
 
+    // Broad humanoid fuzzy chest & back
+    const chestCore = new THREE.Mesh(new THREE.SphereGeometry(3.55, 20, 16), fleeceMat);
+    chestCore.scale.set(1.16, 1.02, 0.86);
+    chestCore.position.set(0, 1.9, 0.05);
+    chestCore.castShadow = true;
+    chestCore.receiveShadow = true;
+    this.chestPivot.add(chestCore);
+
+    // Broad sculpted shoulder girdle / traps
+    const traps = new THREE.Mesh(new THREE.CapsuleGeometry(1.75, 4.4, 8, 14), fleeceMat);
+    traps.rotation.z = Math.PI / 2;
+    traps.position.set(0, 3.45, -0.05);
+    traps.castShadow = true;
+    this.chestPivot.add(traps);
+
+    // Tailored open felt brawler vest / jacket panels hugging the ribcage!
+    for (const side of [-1, 1]) {
+      const vestFront = new THREE.Mesh(new THREE.BoxGeometry(2.1, 6.1, 1.45), vestMat);
+      vestFront.position.set(side * 2.1, 0.9, 2.05);
+      vestFront.rotation.y = side * 0.28;
+      vestFront.castShadow = true;
+      this.chestPivot.add(vestFront);
+
+      // Lapel / accent trim stripe
+      const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.4, 0.35), accentMat);
+      lapel.position.set(side * 1.15, 1.15, 2.8);
+      lapel.rotation.z = -side * 0.1;
+      this.chestPivot.add(lapel);
+    }
+    const vestBack = new THREE.Mesh(new THREE.CylinderGeometry(3.55, 3.15, 6.2, 16, 1, false, Math.PI * 0.65, Math.PI * 0.7), vestMat);
+    vestBack.scale.set(1.15, 1, 0.88);
+    vestBack.position.set(0, 0.85, -0.15);
+    vestBack.castShadow = true;
+    this.chestPivot.add(vestBack);
+
+    // Shaggy Antron fleece tufts poking warmly from chest, neck, & shoulders
+    this._addShaggyFurTufts(this.chestPivot, furTuftMat, 140, { rx: 3.7, ry: 2.5, rz: 3.0, cy: 2.1 });
+
+    // Character accessories (bowtie or shaggy collar mane)
     if (this.hasBowtie) {
       const tieGroup = new THREE.Group();
-      tieGroup.position.set(0, 8.1, 3.25);
-      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.68, 10, 8), accentMat);
+      tieGroup.position.set(0, 4.05, 2.75);
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.56, 10, 8), accentMat);
       tieGroup.add(knot);
       for (const s of [-1, 1]) {
-        const wing = new THREE.Mesh(new THREE.ConeGeometry(1.35, 2.3, 6), accentMat);
+        const wing = new THREE.Mesh(new THREE.ConeGeometry(1.15, 1.95, 6), accentMat);
         wing.rotation.z = s * Math.PI / 2;
-        wing.scale.set(0.8, 1, 0.45);
-        wing.position.x = s * 1.15;
+        wing.scale.set(0.75, 1, 0.42);
+        wing.position.x = s * 1.0;
         wing.castShadow = true;
         tieGroup.add(wing);
       }
-      this.torsoPivot.add(tieGroup);
+      this.chestPivot.add(tieGroup);
     }
 
-    if (this.hasBoa) {
-      const boaGroup = new THREE.Group();
-      boaGroup.position.set(0, 8.6, 0.2);
-      for (let i = 0; i < 18; i++) {
-        const a = (i / 18) * Math.PI * 2;
-        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95 + (i % 3) * 0.16, 1), accentMat);
-        puff.position.set(Math.cos(a) * 3.15, Math.sin(i * 2.1) * 0.28, Math.sin(a) * 2.85);
+    if (this.hasCollar) {
+      // Shaggy lush magenta fur collar trim along jacket neckline
+      const ruffGroup = new THREE.Group();
+      ruffGroup.position.set(0, 4.1, 0.1);
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85 + (i % 3) * 0.14, 1), accentMat);
+        puff.position.set(Math.cos(a) * 2.9, Math.sin(i * 2.0) * 0.22, Math.sin(a) * 2.5);
         puff.castShadow = true;
-        boaGroup.add(puff);
+        ruffGroup.add(puff);
       }
-      this.torsoPivot.add(boaGroup);
+      this.chestPivot.add(ruffGroup);
     }
 
-    // ---- 3. FLOPPY POLY-FIL ARMS, 4-FINGER FOAM HANDS & ARM RODS ----
+    // ---- 4. FULL HUMANOID ARTICULATED ARMS + CURLING 4-FINGER FISTS (NO ARM RODS!) ----
     const buildArm = (side) => {
       const shoulder = new THREE.Group();
-      shoulder.position.set(side * 3.65, 7.6, 0.1);
+      shoulder.position.set(side * 4.2, 3.4, 0.05);
 
-      const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(1.02, 3.6, 8, 14), fleeceMat);
-      upperArm.position.set(side * 0.25, -2.1, 0);
+      const deltoid = new THREE.Mesh(new THREE.SphereGeometry(1.48, 14, 12), fleeceMat);
+      deltoid.castShadow = true;
+      shoulder.add(deltoid);
+
+      const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(1.06, 2.5, 8, 14), fleeceMat);
+      upperArm.position.set(side * 0.15, -2.0, 0);
       upperArm.castShadow = true;
       shoulder.add(upperArm);
 
       const elbow = new THREE.Group();
-      elbow.position.set(side * 0.35, -4.35, 0);
+      elbow.position.set(side * 0.2, -3.9, 0);
       shoulder.add(elbow);
 
-      const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.92, 3.3, 8, 14), fleeceMat);
-      forearm.position.set(0, -1.9, 0);
+      const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.98, 2.4, 8, 14), fleeceMat);
+      forearm.position.set(0, -1.8, 0);
       forearm.castShadow = true;
       elbow.add(forearm);
 
+      // Shaggy wrist cuff / cloth wrap
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 1.02, 0.85, 12), accentMat);
+      cuff.position.set(0, -3.15, 0);
+      elbow.add(cuff);
+
+      // Soft foam 4-finger anthropomorphic hand (curls into clenched boxing fist!)
       const handPivot = new THREE.Group();
-      handPivot.position.set(0, -4.1, 0);
+      handPivot.position.set(0, -3.85, 0);
       elbow.add(handPivot);
 
-      const palm = new THREE.Mesh(new THREE.SphereGeometry(1.38, 14, 12), fleeceMat);
+      const palm = new THREE.Mesh(new THREE.SphereGeometry(1.32, 14, 12), fleeceMat);
       palm.scale.set(1.0, 1.05, 0.72);
       palm.castShadow = true;
       handPivot.add(palm);
 
+      const fingersGroup = new THREE.Group();
+      fingersGroup.position.set(0, -0.78, 0.1);
+      handPivot.add(fingersGroup);
+
       for (let f = -1; f <= 1; f++) {
-        const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 1.35, 6, 10), fleeceMat);
-        finger.position.set(f * 0.72, -1.45, 0.08);
-        finger.rotation.z = f * 0.16;
+        const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 1.25, 6, 10), fleeceMat);
+        finger.position.set(f * 0.68, -0.68, 0.05);
+        finger.rotation.z = f * 0.12;
         finger.castShadow = true;
-        handPivot.add(finger);
+        fingersGroup.add(finger);
       }
-      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 1.05, 6, 10), fleeceMat);
-      thumb.position.set(-side * 1.18, -0.45, 0.35);
-      thumb.rotation.z = side * 0.78;
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 1.0, 6, 10), fleeceMat);
+      thumb.position.set(-side * 1.12, -0.35, 0.42);
+      thumb.rotation.z = side * 0.72;
+      thumb.rotation.x = -0.35;
       thumb.castShadow = true;
       handPivot.add(thumb);
 
-      const armRod = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 11.5, 6), rodMat);
-      armRod.position.set(side * 0.25, -5.6, -0.6);
-      armRod.rotation.x = -0.18;
-      armRod.rotation.z = side * 0.08;
-      handPivot.add(armRod);
-
-      return { shoulder, elbow, handPivot };
+      return { shoulder, elbow, handPivot, fingersGroup };
     };
 
     const leftArm = buildArm(-1);
@@ -293,109 +443,127 @@ export class MuppetPuppet {
     this.leftShoulder = leftArm.shoulder;
     this.leftElbow = leftArm.elbow;
     this.leftHandPivot = leftArm.handPivot;
+    this.leftFingers = leftArm.fingersGroup;
+
     this.rightShoulder = rightArm.shoulder;
     this.rightElbow = rightArm.elbow;
     this.rightHandPivot = rightArm.handPivot;
-    this.torsoPivot.add(this.leftShoulder, this.rightShoulder);
+    this.rightFingers = rightArm.fingersGroup;
 
-    // ---- 4. ICONIC SPLIT-JAW MUPPET HEAD (17.5m -> 24.38m = 80 FT EXACT!) ----
+    this.chestPivot.add(this.leftShoulder, this.rightShoulder);
+
+    // ---- 5. EXPRESSIVE ANTHROPOMORPHIC MUPPET HEAD (y = 18.8m -> 24.38m = 80 FT!) ----
+    this.neckPivot = new THREE.Group();
+    this.neckPivot.position.set(0, 4.35, 0.18);
+    this.chestPivot.add(this.neckPivot);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.85, 1.6, 14), fleeceMat);
+    neck.position.y = 0.4;
+    this.neckPivot.add(neck);
+
     this.headPivot = new THREE.Group();
-    this.headPivot.position.set(0, 9.2, 0.25);
-    this.torsoPivot.add(this.headPivot);
+    this.headPivot.position.set(0, 0.95, 0.1);
+    this.neckPivot.add(this.headPivot);
 
+    // Lower jaw (split felt mouth + foam tongue)
     this.lowerJaw = new THREE.Group();
-    this.lowerJaw.position.set(0, 0.6, -0.35);
+    this.lowerJaw.position.set(0, 0.45, -0.25);
     this.headPivot.add(this.lowerJaw);
 
-    const jawOuter = new THREE.Mesh(new THREE.SphereGeometry(2.65, 18, 12, 0, Math.PI * 2, Math.PI * 0.48, Math.PI * 0.52), fleeceMat);
-    jawOuter.position.set(0, 0.35, 1.55);
-    jawOuter.scale.set(1.06, 0.72, 1.25);
+    const jawOuter = new THREE.Mesh(new THREE.SphereGeometry(2.35, 18, 12, 0, Math.PI * 2, Math.PI * 0.48, Math.PI * 0.52), fleeceMat);
+    jawOuter.position.set(0, 0.25, 1.38);
+    jawOuter.scale.set(1.06, 0.68, 1.24);
     jawOuter.castShadow = true;
     this.lowerJaw.add(jawOuter);
 
-    const lowerMouthPlate = new THREE.Mesh(new THREE.CylinderGeometry(2.45, 2.35, 0.22, 18), feltMouthMat);
-    lowerMouthPlate.position.set(0, 0.28, 1.6);
+    const lowerMouthPlate = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.05, 0.2, 18), feltMouthMat);
+    lowerMouthPlate.position.set(0, 0.2, 1.42);
     lowerMouthPlate.scale.set(1.04, 1, 1.2);
     this.lowerJaw.add(lowerMouthPlate);
 
-    const tongue = new THREE.Mesh(new THREE.SphereGeometry(1.32, 14, 10), tongueMat);
-    tongue.position.set(0, 0.45, 1.95);
-    tongue.scale.set(1.05, 0.28, 1.38);
+    const tongue = new THREE.Mesh(new THREE.SphereGeometry(1.18, 14, 10), tongueMat);
+    tongue.position.set(0, 0.36, 1.72);
+    tongue.scale.set(1.05, 0.26, 1.35);
     this.lowerJaw.add(tongue);
 
+    // Upper cranium
     this.upperHead = new THREE.Group();
-    this.upperHead.position.set(0, 1.05, -0.35);
+    this.upperHead.position.set(0, 0.85, -0.25);
     this.headPivot.add(this.upperHead);
 
-    const upperMouthPlate = new THREE.Mesh(new THREE.CylinderGeometry(2.48, 2.48, 0.22, 18), feltMouthMat);
-    upperMouthPlate.position.set(0, 0.08, 1.65);
-    upperMouthPlate.scale.set(1.04, 1, 1.22);
+    const upperMouthPlate = new THREE.Mesh(new THREE.CylinderGeometry(2.18, 2.18, 0.2, 18), feltMouthMat);
+    upperMouthPlate.position.set(0, 0.06, 1.45);
+    upperMouthPlate.scale.set(1.04, 1, 1.2);
     this.upperHead.add(upperMouthPlate);
 
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(2.85, 20, 16), fleeceMat);
-    skull.position.set(0, 2.2, 0.8);
-    skull.scale.set(1.02, 1.12, 1.18);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(2.52, 20, 16), fleeceMat);
+    skull.position.set(0, 1.9, 0.65);
+    skull.scale.set(1.02, 1.12, 1.16);
     skull.castShadow = true;
     skull.receiveShadow = true;
     this.upperHead.add(skull);
 
-    const snout = new THREE.Mesh(new THREE.SphereGeometry(2.25, 16, 12), fleeceMat);
-    snout.position.set(0, 1.0, 2.55);
-    snout.scale.set(1.22, 0.56, 0.92);
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(1.98, 16, 12), fleeceMat);
+    snout.position.set(0, 0.86, 2.25);
+    snout.scale.set(1.22, 0.54, 0.92);
     snout.castShadow = true;
     this.upperHead.add(snout);
 
-    this._addShaggyFurTufts(this.upperHead, furTuftMat, 85, { rx: 2.8, ry: 1.9, rz: 2.7, cy: 3.85 });
+    // Shaggy plush mop-top hair reaching 24.38m (80 ft)!
+    this._addShaggyFurTufts(this.upperHead, furTuftMat, 90, { rx: 2.55, ry: 1.75, rz: 2.45, cy: 3.35 });
 
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(1.18, 16, 14), noseMat);
-    nose.position.set(0, 1.85, 3.85);
-    nose.scale.set(0.95, 1.12, 1.15);
+    // Bulbous plush Muppet nose
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(1.04, 16, 14), noseMat);
+    nose.position.set(0, 1.62, 3.4);
+    nose.scale.set(0.95, 1.1, 1.15);
     nose.castShadow = true;
     this.upperHead.add(nose);
 
+    // Glossy styrene eyes with live tracking pupils
     this.leftEyeGroup = new THREE.Group();
     this.rightEyeGroup = new THREE.Group();
-    this.leftEyeGroup.position.set(-1.12, 3.35, 3.1);
-    this.rightEyeGroup.position.set(1.12, 3.35, 3.1);
+    this.leftEyeGroup.position.set(-0.98, 2.95, 2.75);
+    this.rightEyeGroup.position.set(0.98, 2.95, 2.75);
 
-    const buildEye = (group, pupilOffsetX) => {
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(1.08, 18, 16), eyeWhiteMat);
+    const buildEye = (group) => {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.95, 18, 16), eyeWhiteMat);
       ball.castShadow = true;
       group.add(ball);
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), pupilMat);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.38, 12, 10), pupilMat);
       pupil.scale.set(1, 1, 0.35);
-      pupil.position.set(pupilOffsetX, 0.05, 0.96);
+      pupil.position.set(0, 0.04, 0.85);
       group.add(pupil);
       return pupil;
     };
 
-    this.leftPupil = buildEye(this.leftEyeGroup, 0.22);
-    this.rightPupil = buildEye(this.rightEyeGroup, -0.22);
+    this.leftPupil = buildEye(this.leftEyeGroup);
+    this.rightPupil = buildEye(this.rightEyeGroup);
     this.upperHead.add(this.leftEyeGroup, this.rightEyeGroup);
 
-    this.leftBrow = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 1.9, 6, 10), browMat);
+    // Heavy expressive shaggy brows
+    this.leftBrow = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.72, 6, 10), browMat);
     this.leftBrow.rotation.z = Math.PI / 2 - 0.25;
-    this.leftBrow.position.set(-1.18, 4.48, 3.35);
+    this.leftBrow.position.set(-1.04, 3.95, 2.95);
     this.leftBrow.castShadow = true;
 
-    this.rightBrow = new THREE.Mesh(new THREE.CapsuleGeometry(0.46, 1.9, 6, 10), browMat);
+    this.rightBrow = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.72, 6, 10), browMat);
     this.rightBrow.rotation.z = Math.PI / 2 + 0.25;
-    this.rightBrow.position.set(1.18, 4.48, 3.35);
+    this.rightBrow.position.set(1.04, 3.95, 2.95);
     this.rightBrow.castShadow = true;
     this.upperHead.add(this.leftBrow, this.rightBrow);
 
     if (this.hasEars) {
       for (const s of [-1, 1]) {
-        const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.65, 2.2, 6, 10), fleeceMat);
-        ear.position.set(s * 3.1, 2.5, 0.6);
-        ear.rotation.z = s * 0.95;
+        const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.58, 2.0, 6, 10), fleeceMat);
+        ear.position.set(s * 2.75, 2.2, 0.55);
+        ear.rotation.z = s * 0.92;
         ear.castShadow = true;
         this.upperHead.add(ear);
       }
     } else {
       for (const s of [-1, 1]) {
-        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.1, 8), browMat);
-        horn.position.set(s * 1.95, 5.15, 0.9);
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.85, 8), browMat);
+        horn.position.set(s * 1.75, 4.55, 0.8);
         horn.rotation.z = -s * 0.42;
         horn.castShadow = true;
         this.upperHead.add(horn);
@@ -404,8 +572,8 @@ export class MuppetPuppet {
   }
 
   _addShaggyFurTufts(parent, mat, count, bounds) {
-    const geo = new THREE.ConeGeometry(0.58, 1.45, 5);
-    geo.translate(0, 0.45, 0);
+    const geo = new THREE.ConeGeometry(0.52, 1.32, 5);
+    geo.translate(0, 0.42, 0);
     const mesh = new THREE.InstancedMesh(geo, mat, count);
     const dummy = new THREE.Object3D();
     const up = new THREE.Vector3(0, 1, 0);
@@ -419,9 +587,9 @@ export class MuppetPuppet {
       const nz = Math.sin(phi) * Math.sin(theta);
 
       dummy.position.set(nx * bounds.rx, bounds.cy + ny * bounds.ry, nz * bounds.rz);
-      dir.set(nx, ny - 0.35, nz).normalize();
+      dir.set(nx, ny - 0.32, nz).normalize();
       dummy.quaternion.setFromUnitVectors(up, dir);
-      const s = 0.72 + ((i * 37) % 10) * 0.065;
+      const s = 0.72 + ((i * 37) % 10) * 0.06;
       dummy.scale.set(s, s * 1.15, s);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
@@ -433,29 +601,37 @@ export class MuppetPuppet {
 
   applyMaterialProfile(profileKey) {
     if (profileKey === 'waterlogged') {
-      this.materials.fleece.color.setHex(0x8fa0b0);
-      this.materials.fleece.roughness = 0.58;
+      this.materials.fleece.color.setHex(0x8899aa);
+      this.materials.fleece.roughness = 0.56;
       this.materials.fleece.sheen = 0.35;
-      this.materials.furTuft.color.set(this.primaryColor).multiplyScalar(0.58);
+      this.materials.furTuft.color.set(this.primaryColor).multiplyScalar(0.56);
+      this.materials.vest.color.set(this.vestColor).multiplyScalar(0.62);
     } else if (profileKey === 'denseKaiju') {
       this.materials.fleece.color.setHex(0xffffff);
       this.materials.fleece.roughness = 0.42;
-      this.materials.fleece.sheen = 0.1;
+      this.materials.fleece.sheen = 0.12;
       this.materials.furTuft.color.set(this.primaryColor);
+      this.materials.vest.color.set(this.vestColor);
     } else {
       this.materials.fleece.color.setHex(0xffffff);
       this.materials.fleece.roughness = 0.92;
       this.materials.fleece.sheen = 1.0;
-      this.materials.furTuft.color.set(this.primaryColor).lerp(new THREE.Color(this.secondaryColor), 0.25);
+      this.materials.furTuft.color.set(this.primaryColor).lerp(new THREE.Color(this.secondaryColor), 0.22);
+      this.materials.vest.color.set(this.vestColor);
     }
   }
 
-  /**
-   * Launch this 80-foot Muppet ballistically through the air!
-   * Lightweight dry polyfoam gets bigger hang-time & frantic spin than heavy wet/solid modes.
-   */
-  launchBallistic(vx, vy, vz, tumbleVelX = 4.5, tumbleVelZ = 3.2, spinY = 3.0, profileKey = 'authentic') {
-    const massFlightScale = profileKey === 'denseKaiju' ? 0.58 : (profileKey === 'waterlogged' ? 0.78 : 1.12);
+  setPoseTargets(overrides) {
+    Object.assign(this.targetPose, overrides);
+  }
+
+  resetCombatStance() {
+    this.targetPose = this._makeNeutralPose();
+    this.browAnger = 0.65;
+  }
+
+  launchBallistic(vx, vy, vz, tumbleVelX = 4.2, tumbleVelZ = 3.0, spinY = 2.8, profileKey = 'authentic') {
+    const massFlightScale = profileKey === 'denseKaiju' ? 0.56 : (profileKey === 'waterlogged' ? 0.78 : 1.12);
     this.physicsMode = 'airborne';
     this.vel.set(vx * massFlightScale, vy * massFlightScale, vz * massFlightScale);
     this.tumbleVelX = tumbleVelX * massFlightScale;
@@ -463,45 +639,40 @@ export class MuppetPuppet {
     this.spinVelY = spinY * massFlightScale;
     this.groundBounceCount = 0;
     this.recoveryTimer = 0;
-    this.armFlailIntensity = 1.15;
-    this.browAnger = -0.95; // Wide-eyed Muppet panic mid-air!
-    this.mouthVel += 9.5;
-    this.eyeJiggle.vx += (Math.random() - 0.5) * 9;
-    this.eyeJiggle.vy += (Math.random() - 0.5) * 9;
+    this.browAnger = -0.95;
+    this.mouthVel += 8.5;
+    this.eyeJiggle.vx += (Math.random() - 0.5) * 8;
+    this.eyeJiggle.vy += (Math.random() - 0.5) * 8;
   }
 
-  /**
-   * Slam straight down horizontally onto the street (powerbomb / suplex finish!)
-   */
-  slamFlat(velDown = -22, horizontalX = 0, horizontalZ = 0, rollDir = 1) {
+  slamFlat(velDown = -26, horizontalX = 0, horizontalZ = 0, rollDir = 1) {
     this.physicsMode = 'airborne';
     this.vel.set(horizontalX, velDown, horizontalZ);
     this.tumbleX = Math.PI * 0.48;
-    this.tumbleZ = rollDir * 0.35;
-    this.tumbleVelX = 1.8;
-    this.tumbleVelZ = rollDir * 2.2;
+    this.tumbleZ = rollDir * 0.32;
+    this.tumbleVelX = 1.6;
+    this.tumbleVelZ = rollDir * 2.0;
     this.groundBounceCount = 0;
     this.recoveryTimer = 0;
-    this.armFlailIntensity = 1.1;
     this.browAnger = -1.0;
-    this.mouthVel += 10.0;
+    this.mouthVel += 9.5;
   }
 
-  triggerSquash(amount = 0.35, isFist = null) {
+  triggerSquash(amount = 0.32, isFist = null) {
     if (isFist === 'right') {
       this.rightFistSquish = Math.min(0.76, amount);
     } else if (isFist === 'left') {
       this.leftFistSquish = Math.min(0.76, amount);
     } else {
-      this.squash.vy -= amount * 8.2;
-      this.squash.vx += amount * 5.6;
-      this.squash.vz += amount * 5.6;
+      this.squash.vy -= amount * 7.8;
+      this.squash.vx += amount * 5.2;
+      this.squash.vz += amount * 5.2;
     }
-    this.headWobble.vx += (Math.random() - 0.5) * 11 * amount;
-    this.headWobble.vz += (Math.random() - 0.5) * 12 * amount;
-    this.eyeJiggle.vx += (Math.random() - 0.5) * 8.5;
-    this.eyeJiggle.vy += (Math.random() - 0.5) * 8.5;
-    this.mouthVel += 6.0 + amount * 8.0;
+    this.headWobble.vx += (Math.random() - 0.5) * 9 * amount;
+    this.headWobble.vz += (Math.random() - 0.5) * 10 * amount;
+    this.eyeJiggle.vx += (Math.random() - 0.5) * 7.0;
+    this.eyeJiggle.vy += (Math.random() - 0.5) * 7.0;
+    this.mouthVel += 5.0 + amount * 6.5;
   }
 
   getRightHandWorldPos(out = new THREE.Vector3()) {
@@ -512,33 +683,28 @@ export class MuppetPuppet {
     return this.leftHandPivot.getWorldPosition(out);
   }
 
-  getFootWorldPos(side = 'right', out = new THREE.Vector3()) {
-    return (side === 'right' ? this.rightFoot : this.leftFoot).getWorldPosition(out);
+  getTorsoWorldPos(out = new THREE.Vector3()) {
+    return this.chestPivot.getWorldPosition(out);
   }
 
-  getTorsoWorldPos(out = new THREE.Vector3()) {
-    return this.torsoPivot.getWorldPosition(out);
+  getHeadWorldPos(out = new THREE.Vector3()) {
+    return this.headPivot.getWorldPosition(out);
   }
 
   _computeFloorComY() {
-    // Exact COM floor height so feet touch y=0 upright AND torso rests flush on asphalt when flat!
     const effAngle = Math.min(Math.PI * 0.5, Math.hypot(this.tumbleX, this.tumbleZ));
-    const uprightRadius = 11.5 * Math.abs(Math.cos(effAngle)) + 3.8 * Math.abs(Math.sin(effAngle));
+    const uprightRadius = 11.8 * Math.abs(Math.cos(effAngle)) + 3.7 * Math.abs(Math.sin(effAngle));
     return uprightRadius * Math.max(0.55, this.squash.y);
   }
 
-  /**
-   * Step kinematics, 3D ballistic flight, building wall collisions, and ground plush bounces.
-   * Returns any emergent physics collision events (wall slams, street/taxi landings, pole clips).
-   */
   update(dt, time, profileKey, city, onDynamicCollision) {
     const p = MATERIAL_PROFILES[profileKey] || MATERIAL_PROFILES.authentic;
     const soft = p.softSquishFactor;
     this.wallHitCooldown = Math.max(0, this.wallHitCooldown - dt);
+    this.breathPhase += dt * 2.6;
 
+    // 1. KINEMATICS & REAL BALLISTIC FLIGHT
     if (this.physicsMode === 'airborne') {
-      // REAL BALLISTIC FLIGHT WITH AERODYNAMIC DRAG!
-      // Giant fuzzy Antron fleece puppets experience substantial air drag (slightly floaty arcs!)
       const gravityEff = profileKey === 'authentic' ? GRAVITY * 1.65 : (profileKey === 'waterlogged' ? GRAVITY * 2.15 : GRAVITY * 2.5);
       const airDrag = profileKey === 'authentic' ? 0.52 : (profileKey === 'waterlogged' ? 0.28 : 0.12);
 
@@ -551,20 +717,23 @@ export class MuppetPuppet {
       this.root.position.z += this.vel.z * dt;
       this.comY += this.vel.y * dt;
 
-      // Wild mid-air end-over-end tumble + limb pinwheeling!
       this.tumbleX += this.tumbleVelX * dt;
       this.tumbleZ += this.tumbleVelZ * dt;
       this.root.rotation.y += this.spinVelY * dt;
 
-      this.mouthOpen = 0.85 + Math.sin(time * 24) * 0.15;
-      this.armFlailIntensity = 1.25;
-      this.pose.lArmPitch = -2.3 + Math.sin(time * 18) * 0.9;
-      this.pose.rArmPitch = -2.3 - Math.sin(time * 18) * 0.9;
-      this.pose.lLegPitch = Math.sin(time * 20) * 0.95;
-      this.pose.rLegPitch = -Math.sin(time * 20) * 0.95;
+      // Natural human mid-air defensive / braced curl & windmilling arms (NOT puppet rod jerk!)
+      this.mouthOpen = 0.72 + Math.sin(time * 14) * 0.14;
+      this.setPoseTargets({
+        pelvisDrop: 0.5,
+        spinePitch: -0.25,
+        lHipX: -0.75 + Math.sin(time * 8) * 0.35, lKnee: 1.05,
+        rHipX: -0.45 - Math.sin(time * 8) * 0.35, rKnee: 0.95,
+        lShoulderX: -2.2 + Math.sin(time * 9) * 0.5, lShoulderZ: 0.78, lElbow: -0.65, lFist: 0.05,
+        rShoulderX: -2.2 - Math.sin(time * 9) * 0.5, rShoulderZ: -0.78, rElbow: -0.65, rFist: 0.05,
+      });
 
-      // Shed fuzzy lint trail while hurtling through the air!
-      if (p.shedsLint && this.vel.length() > 7) {
+      // Floating lint wake in golden sunlight
+      if (p.shedsLint && this.vel.length() > 7.5) {
         this.lintTrailTimer += dt;
         if (this.lintTrailTimer > 0.09) {
           this.lintTrailTimer = 0;
@@ -576,8 +745,7 @@ export class MuppetPuppet {
         }
       }
 
-      // 1. SKYSCRAPER CORNER WALL COLLISION CHECK!
-      // Corner buildings face the street at ±22.5m; puppet torso radius is ~4.0m -> hits facade around ±18.2m
+      // Skyscraper facade collision & elastic plush rebound!
       if (this.wallHitCooldown <= 0) {
         for (const b of city.buildings) {
           const minX = b.x - b.halfW - 3.6;
@@ -590,7 +758,6 @@ export class MuppetPuppet {
             this.root.position.z > minZ && this.root.position.z < maxZ &&
             this.comY < b.height
           ) {
-            // Find shallowest penetration axis to push puppet cleanly out & rebound off the glass/brick!
             const penLeft = Math.abs(this.root.position.x - minX);
             const penRight = Math.abs(maxX - this.root.position.x);
             const penBack = Math.abs(this.root.position.z - minZ);
@@ -610,18 +777,15 @@ export class MuppetPuppet {
               this.root.position.z - normal.z * 3.5
             );
 
-            // Elastic plush foam wall rebound!
             const wallBounce = profileKey === 'authentic' ? 0.56 : (profileKey === 'waterlogged' ? 0.26 : 0.18);
             const vn = this.vel.dot(normal);
-            if (vn < 0) {
-              this.vel.addScaledVector(normal, -(1 + wallBounce) * vn);
-            }
+            if (vn < 0) this.vel.addScaledVector(normal, -(1 + wallBounce) * vn);
             this.vel.y = Math.max(this.vel.y * 0.55, 2.5);
-            this.tumbleVelX *= -0.6;
-            this.tumbleVelZ *= -0.6;
+            this.tumbleVelX *= -0.58;
+            this.tumbleVelZ *= -0.58;
             this.wallHitCooldown = 0.45;
 
-            this.triggerSquash(0.68);
+            this.triggerSquash(0.66);
             if (onDynamicCollision) {
               onDynamicCollision(this, hitPos, b.targetType, 'torso', impactSpeed, normal.clone().negate(), 'WALL_SLAM');
             }
@@ -630,7 +794,6 @@ export class MuppetPuppet {
         }
       }
 
-      // Keep inside the outer avenue canyon (±28m)
       if (Math.abs(this.root.position.x) > 25) {
         this.root.position.x = Math.sign(this.root.position.x) * 25;
         this.vel.x *= -0.5;
@@ -640,17 +803,16 @@ export class MuppetPuppet {
         this.vel.z *= -0.5;
       }
 
-      // 2. STREET / TAXI / SIDEWALK GROUND IMPACT & PLUSH BOUNCE!
+      // Ground / Taxi landing & plush cushion bounce
       const floorY = this._computeFloorComY();
       if (this.comY <= floorY) {
         this.comY = floorY;
         const impactSpeed = Math.abs(this.vel.y);
-        const groundRestitution = profileKey === 'authentic' ? 0.48 : (profileKey === 'waterlogged' ? 0.18 : 0.10);
+        const groundRestitution = profileKey === 'authentic' ? 0.46 : (profileKey === 'waterlogged' ? 0.18 : 0.10);
 
         if (impactSpeed > 4.2) {
           this.groundBounceCount++;
-          const squashAmt = Math.min(0.66, 0.25 + impactSpeed * 0.024);
-          this.triggerSquash(squashAmt);
+          this.triggerSquash(Math.min(0.64, 0.25 + impactSpeed * 0.024));
 
           const landPos = new THREE.Vector3(this.root.position.x, 1.4, this.root.position.z);
           const nearCar = city.findNearestVehicle(landPos, 8.5);
@@ -663,12 +825,11 @@ export class MuppetPuppet {
               onDynamicCollision(this, landPos, 'streetProp', 'torso', impactSpeed, new THREE.Vector3(0, -1, 0), 'BODY_LANDING');
             }
             if (nearPole) {
-              onDynamicCollision(this, new THREE.Vector3(nearPole.x, 4.0, nearPole.z), 'lamppost', 'armRod', Math.max(9.5, impactSpeed * 0.7), this.vel.clone().normalize(), 'POLE_CLIP');
+              onDynamicCollision(this, new THREE.Vector3(nearPole.x, 4.0, nearPole.z), 'lamppost', 'knee', Math.max(9.5, impactSpeed * 0.72), this.vel.clone().normalize(), 'POLE_CLIP');
             }
           }
 
-          // Rebound back into the air like a giant plush sofa cushion!
-          if (impactSpeed * groundRestitution > 3.6 && this.groundBounceCount <= 2) {
+          if (impactSpeed * groundRestitution > 3.5 && this.groundBounceCount <= 2) {
             this.vel.y = impactSpeed * groundRestitution;
             this.vel.x *= 0.68;
             this.vel.z *= 0.68;
@@ -676,112 +837,182 @@ export class MuppetPuppet {
             this.tumbleVelZ *= 0.55;
             this.spinVelY *= 0.5;
           } else {
-            // Settle briefly tumbled, then spring energetically back up!
-            this.vel.set(this.vel.x * 0.35, 0, this.vel.z * 0.35);
+            this.vel.set(this.vel.x * 0.32, 0, this.vel.z * 0.32);
             this.physicsMode = 'tumbled';
-            this.recoveryTimer = profileKey === 'authentic' ? 0.52 : 0.75;
+            this.recoveryTimer = 0.38;
           }
         } else {
           this.vel.y = 0;
           this.physicsMode = 'tumbled';
-          this.recoveryTimer = 0.35;
+          this.recoveryTimer = 0.28;
         }
       }
     } else if (this.physicsMode === 'tumbled') {
-      // Slide to a stop on fuzzy fleece, then BOING spring right back up!
-      this.vel.multiplyScalar(Math.exp(-6.5 * dt));
+      this.vel.multiplyScalar(Math.exp(-7.0 * dt));
       this.root.position.x = THREE.MathUtils.clamp(this.root.position.x + this.vel.x * dt, -20, 20);
       this.root.position.z = THREE.MathUtils.clamp(this.root.position.z + this.vel.z * dt, -20, 20);
-
-      // Wrap tumble angles toward nearest upright multiple of 2*PI so recovery never unwinds backwards
       this.tumbleX = Math.atan2(Math.sin(this.tumbleX), Math.cos(this.tumbleX));
       this.tumbleZ = Math.atan2(Math.sin(this.tumbleZ), Math.cos(this.tumbleZ));
 
       this.recoveryTimer -= dt;
       if (this.recoveryTimer <= 0) {
-        // Spring rapidly upright!
-        this.tumbleX *= Math.exp(-9.5 * dt);
-        this.tumbleZ *= Math.exp(-9.5 * dt);
-        this.tumbleVelX = 0;
-        this.tumbleVelZ = 0;
-        this.spinVelY = 0;
-        if (Math.hypot(this.tumbleX, this.tumbleZ) < 0.08) {
-          this.tumbleX = 0;
-          this.tumbleZ = 0;
-          this.physicsMode = 'grounded';
-          this.triggerSquash(0.24); // Little springy hop back onto feet!
-        }
-      } else {
-        this.tumbleVelX *= Math.exp(-7 * dt);
-        this.tumbleVelZ *= Math.exp(-7 * dt);
-        this.armFlailIntensity = 0.95;
+        this.physicsMode = 'gettingUp';
+        this.getUpProgress = 0;
       }
       this.comY = this._computeFloorComY();
+    } else if (this.physicsMode === 'gettingUp') {
+      // HEROIC ATHLETIC KNEEL-AND-PUSH-UP RECOVERY!
+      this.getUpProgress = Math.min(1, this.getUpProgress + dt * 2.1);
+      const u = this.getUpProgress;
+      this.tumbleX *= Math.exp(-8.5 * dt);
+      this.tumbleZ *= Math.exp(-8.5 * dt);
+      this.tumbleVelX = 0;
+      this.tumbleVelZ = 0;
+      this.spinVelY = 0;
+
+      // Superhero three-point kneel -> driving up into boxer stance!
+      const kneel = Math.sin(u * Math.PI);
+      this.setPoseTargets({
+        pelvisDrop: 0.42 + kneel * 2.8,
+        spinePitch: 0.1 + kneel * 0.55,
+        lHipX: -0.35 - kneel * 0.95, lKnee: 0.65 + kneel * 1.15, lAnkle: -0.3 - kneel * 0.25,
+        rHipX: -0.25 + kneel * 0.35, rKnee: 0.55 + kneel * 1.1, rAnkle: -0.25,
+        rShoulderX: -1.1 + kneel * 0.45, rShoulderZ: -0.35, rElbow: -1.4 + kneel * 1.0, rFist: 0.5,
+        lShoulderX: -1.0, lShoulderZ: 0.4, lElbow: -1.3, lFist: 0.8,
+      });
+
+      this.comY = this._computeFloorComY();
+      if (u >= 1) {
+        this.tumbleX = 0;
+        this.tumbleZ = 0;
+        this.physicsMode = 'grounded';
+        this.browAnger = 0.85;
+        this.resetCombatStance();
+      }
     } else if (this.physicsMode === 'grappled') {
-      // Held overhead & kicking wildly in mid-air by the other Muppet!
-      this.mouthOpen = 0.88 + Math.sin(time * 26) * 0.14;
-      this.armFlailIntensity = 1.3;
-      this.browAnger = -1.0;
-      this.pose.lArmPitch = -2.4 + Math.sin(time * 22) * 0.7;
-      this.pose.rArmPitch = -2.4 - Math.sin(time * 22) * 0.7;
-      this.pose.lLegPitch = Math.sin(time * 25) * 1.1;
-      this.pose.rLegPitch = -Math.sin(time * 25) * 1.1;
+      // Struggling athletically while hoisted overhead!
+      this.mouthOpen = 0.78 + Math.sin(time * 16) * 0.14;
+      this.browAnger = -0.95;
+      this.setPoseTargets({
+        spinePitch: -0.2,
+        lHipX: -0.6 + Math.sin(time * 11) * 0.55, lKnee: 1.05,
+        rHipX: -0.6 - Math.sin(time * 11) * 0.55, rKnee: 1.05,
+        lShoulderX: -2.0 + Math.sin(time * 10) * 0.45, lShoulderZ: 0.7, lElbow: -0.9, lFist: 0.2,
+        rShoulderX: -2.0 - Math.sin(time * 10) * 0.45, rShoulderZ: -0.7, rElbow: -0.9, rFist: 0.2,
+      });
     } else {
-      // ---- GROUNDED ENERGETIC MOVEMENT ----
+      // ---- GROUNDED HUMAN-LIKE ATHLETIC MOVEMENT & STANCE ----
       const toTarget = new THREE.Vector3().subVectors(this.targetPos, this.root.position);
       toTarget.y = 0;
       const dist = toTarget.length();
-      // Much faster, energetic Muppet bounding sprint!
-      const moveSpeed = profileKey === 'waterlogged' ? 8.2 : 12.8;
+      const maxSpeed = profileKey === 'waterlogged' ? 8.8 : 13.5;
 
-      if (dist > 0.35) {
+      if (dist > 0.4) {
         toTarget.normalize();
-        const desiredVx = toTarget.x * moveSpeed;
-        const desiredVz = toTarget.z * moveSpeed;
-        this.vel.x += (desiredVx - this.vel.x) * Math.min(1, dt * 8.5);
-        this.vel.z += (desiredVz - this.vel.z) * Math.min(1, dt * 8.5);
-        this.walkPhase += dt * (profileKey === 'waterlogged' ? 7.2 : 10.8);
+        const desiredSpeed = Math.min(maxSpeed, dist * 3.8);
+        this.vel.x += (toTarget.x * desiredSpeed - this.vel.x) * Math.min(1, dt * 8.0);
+        this.vel.z += (toTarget.z * desiredSpeed - this.vel.z) * Math.min(1, dt * 8.0);
       } else {
-        this.vel.x *= Math.exp(-8.5 * dt);
-        this.vel.z *= Math.exp(-8.5 * dt);
+        this.vel.x *= Math.exp(-9.0 * dt);
+        this.vel.z *= Math.exp(-9.0 * dt);
       }
+
       this.root.position.x = THREE.MathUtils.clamp(this.root.position.x + this.vel.x * dt, -18.5, 18.5);
       this.root.position.z = THREE.MathUtils.clamp(this.root.position.z + this.vel.z * dt, -18.5, 18.5);
 
-      // Smooth energetic yaw facing
       let diff = this.facingAngle - this.root.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.root.rotation.y += diff * Math.min(1, dt * 9.5);
+      this.root.rotation.y += diff * Math.min(1, dt * 8.5);
 
-      // Upright spring return
       this.tumbleX *= Math.exp(-10 * dt);
       this.tumbleZ *= Math.exp(-10 * dt);
 
-      const speedRatio = Math.min(1, Math.hypot(this.vel.x, this.vel.z) / 8.5);
-      const gaitBounce = Math.abs(Math.sin(this.walkPhase)) * 1.15 * speedRatio;
-      this.comY = this._computeFloorComY() + gaitBounce;
+      const horizSpeed = Math.hypot(this.vel.x, this.vel.z);
+      const speedRatio = Math.min(1, horizSpeed / 9.5);
+      this.runPhase += dt * (4.5 + horizSpeed * 0.72);
+
+      // Blend human athletic running stride cleanly on top of fighting stance!
+      const stride = Math.sin(this.runPhase);
+      const bounce = Math.abs(Math.cos(this.runPhase)) * 0.85 * speedRatio;
+      const idleSway = Math.sin(this.breathPhase) * (1 - speedRatio);
+
+      this.comY = this._computeFloorComY() + bounce;
+
+      if (speedRatio > 0.18) {
+        // Real human sprint biomechanics: high knee drive, trailing heel kick, counter-rotating spine!
+        const lSwing = stride * 0.85 * speedRatio;
+        const rSwing = -stride * 0.85 * speedRatio;
+        const lKneeLift = (0.35 + Math.max(0, -stride) * 1.15 + Math.max(0, stride) * 0.35) * speedRatio;
+        const rKneeLift = (0.35 + Math.max(0, stride) * 1.15 + Math.max(0, -stride) * 0.35) * speedRatio;
+
+        this.targetPose.lHipX = -0.25 + lSwing;
+        this.targetPose.rHipX = -0.25 + rSwing;
+        this.targetPose.lKnee = Math.max(0.28, lKneeLift);
+        this.targetPose.rKnee = Math.max(0.28, rKneeLift);
+        this.targetPose.lAnkle = -lKneeLift * 0.32;
+        this.targetPose.rAnkle = -rKneeLift * 0.32;
+        this.targetPose.spineTwist = -stride * 0.24 * speedRatio;
+        this.targetPose.spinePitch = Math.max(this.targetPose.spinePitch, 0.26 * speedRatio);
+        this.targetPose.pelvisDrop = 0.55 * speedRatio;
+      } else {
+        // Alive breathing boxer weight-shift when squared up!
+        this.targetPose.pelvisDrop = Math.max(this.targetPose.pelvisDrop, 0.42 + idleSway * 0.08);
+        this.targetPose.spineRoll = idleSway * 0.045;
+      }
     }
 
-    // ---- SOFT-BODY FOAM SPRING OSCILLATORS ----
+    // 2. SMOOTH BIOMECHANICAL JOINT INTERPOLATION
+    const kPose = Math.min(1, dt * 13.5);
+    for (const key of Object.keys(this.curPose)) {
+      this.curPose[key] += (this.targetPose[key] - this.curPose[key]) * kPose;
+    }
+
+    // Apply articulated human pose!
+    const cp = this.curPose;
+    const breathLift = Math.sin(this.breathPhase) * 0.035;
+
+    this.pelvisPivot.position.y = 10.6 - cp.pelvisDrop;
+    this.pelvisPivot.rotation.y = cp.pelvisYaw;
+
+    this.spinePivot.rotation.set(cp.spinePitch * 0.55, cp.spineTwist * 0.55, cp.spineRoll * 0.5);
+    this.chestPivot.rotation.set(cp.spinePitch * 0.45 - breathLift, cp.spineTwist * 0.45, cp.spineRoll * 0.5);
+
+    this.leftHip.rotation.set(cp.lHipX, 0, cp.lHipZ);
+    this.leftKnee.rotation.x = cp.lKnee;
+    this.leftAnkle.rotation.x = cp.lAnkle;
+
+    this.rightHip.rotation.set(cp.rHipX, 0, cp.rHipZ);
+    this.rightKnee.rotation.x = cp.rKnee;
+    this.rightAnkle.rotation.x = cp.rAnkle;
+
+    this.leftShoulder.rotation.set(cp.lShoulderX, 0, cp.lShoulderZ);
+    this.leftElbow.rotation.x = cp.lElbow;
+    this.leftFingers.rotation.x = -cp.lFist * 1.45; // Curls cleanly into boxing fist!
+
+    this.rightShoulder.rotation.set(cp.rShoulderX, 0, cp.rShoulderZ);
+    this.rightElbow.rotation.x = cp.rElbow;
+    this.rightFingers.rotation.x = -cp.rFist * 1.45;
+
+    // 3. SOFT-BODY POLYFOAM SQUASH & FACIAL EXPRESSION
     const kSquash = profileKey === 'denseKaiju' ? 95 : 38;
     const cSquash = profileKey === 'denseKaiju' ? 14 : 4.6;
-    const restY = profileKey === 'waterlogged' ? 0.91 : 1.0;
-    const restXZ = profileKey === 'waterlogged' ? 1.05 : 1.0;
+    const restY = profileKey === 'waterlogged' ? 0.92 : 1.0;
+    const restXZ = profileKey === 'waterlogged' ? 1.04 : 1.0;
 
     this.squash.vy += (-kSquash * (this.squash.y - restY) - cSquash * this.squash.vy) * dt;
     this.squash.vx += (-kSquash * (this.squash.x - restXZ) - cSquash * this.squash.vx) * dt;
     this.squash.vz += (-kSquash * (this.squash.z - restXZ) - cSquash * this.squash.vz) * dt;
 
-    this.squash.y = THREE.MathUtils.clamp(this.squash.y + this.squash.vy * dt, 0.54, 1.42);
-    this.squash.x = THREE.MathUtils.clamp(this.squash.x + this.squash.vx * dt, 0.68, 1.48);
-    this.squash.z = THREE.MathUtils.clamp(this.squash.z + this.squash.vz * dt, 0.68, 1.48);
+    this.squash.y = THREE.MathUtils.clamp(this.squash.y + this.squash.vy * dt, 0.54, 1.38);
+    this.squash.x = THREE.MathUtils.clamp(this.squash.x + this.squash.vx * dt, 0.70, 1.44);
+    this.squash.z = THREE.MathUtils.clamp(this.squash.z + this.squash.vz * dt, 0.70, 1.44);
 
     this.tumblePivot.position.y = this.comY;
     this.tumblePivot.rotation.set(this.tumbleX, 0, this.tumbleZ);
     this.bodySquashGroup.scale.set(this.squash.x, this.squash.y, this.squash.z);
 
-    // Fist foam compression springs back with plush rebound!
+    // Fist foam compression springs back softly
     this.rightFistSquish *= Math.exp(-6.0 * dt);
     this.leftFistSquish *= Math.exp(-6.0 * dt);
     const rs = this.rightFistSquish * soft;
@@ -789,56 +1020,48 @@ export class MuppetPuppet {
     this.rightHandPivot.scale.set(1 + rs * 0.72, 1 - rs * 0.8, 1 + rs * 0.72);
     this.leftHandPivot.scale.set(1 + ls * 0.72, 1 - ls * 0.8, 1 + ls * 0.72);
 
-    // Head wobble
-    this.headWobble.vx += (-26 * this.headWobble.x - 3.4 * this.headWobble.vx) * dt;
-    this.headWobble.vz += (-26 * this.headWobble.z - 3.4 * this.headWobble.vz) * dt;
-    this.headWobble.x = THREE.MathUtils.clamp(this.headWobble.x + this.headWobble.vx * dt, -0.52, 0.52);
-    this.headWobble.z = THREE.MathUtils.clamp(this.headWobble.z + this.headWobble.vz * dt, -0.52, 0.52);
+    // Autonomous human-like head & eye tracking toward opponent/target!
+    const headPos = this.getHeadWorldPos(new THREE.Vector3());
+    const toLook = new THREE.Vector3().subVectors(this.lookTarget, headPos);
+    const localYaw = Math.atan2(toLook.x, toLook.z) - this.root.rotation.y - cp.spineTwist;
+    const wrappedYaw = Math.atan2(Math.sin(localYaw), Math.cos(localYaw));
+    const targetNeckYaw = THREE.MathUtils.clamp(wrappedYaw, -0.68, 0.68);
+    const targetNeckPitch = THREE.MathUtils.clamp(-Math.atan2(toLook.y, Math.hypot(toLook.x, toLook.z)), -0.4, 0.35);
 
-    // Flapping Muppet mouth spring!
-    this.mouthVel += (-42 * (this.mouthOpen - 0.16) - 5.0 * this.mouthVel) * dt;
-    this.mouthOpen = THREE.MathUtils.clamp(this.mouthOpen + this.mouthVel * dt, 0.04, 1.12);
-    this.upperHead.rotation.x = -this.mouthOpen * 0.44 + this.headWobble.x;
-    this.lowerJaw.rotation.x = this.mouthOpen * 0.58;
+    this.neckPivot.rotation.y += (targetNeckYaw - this.neckPivot.rotation.y) * Math.min(1, dt * 8.0);
+    this.neckPivot.rotation.x += (targetNeckPitch - this.neckPivot.rotation.x) * Math.min(1, dt * 8.0);
+
+    // Subtle secondary foam head inertia & mouth articulation
+    this.headWobble.vx += (-28 * this.headWobble.x - 4.4 * this.headWobble.vx) * dt;
+    this.headWobble.vz += (-28 * this.headWobble.z - 4.4 * this.headWobble.vz) * dt;
+    this.headWobble.x = THREE.MathUtils.clamp(this.headWobble.x + this.headWobble.vx * dt, -0.35, 0.35);
+    this.headWobble.z = THREE.MathUtils.clamp(this.headWobble.z + this.headWobble.vz * dt, -0.35, 0.35);
+
+    this.mouthVel += (-42 * (this.mouthOpen - 0.12) - 5.6 * this.mouthVel) * dt;
+    this.mouthOpen = THREE.MathUtils.clamp(this.mouthOpen + this.mouthVel * dt, 0.03, 0.96);
+    this.upperHead.rotation.x = -this.mouthOpen * 0.32 + this.headWobble.x;
+    this.lowerJaw.rotation.x = this.mouthOpen * 0.56;
     this.headPivot.rotation.z = this.headWobble.z;
 
-    // Googly eye pupil jiggle
-    this.eyeJiggle.vx += (-54 * this.eyeJiggle.x - 4.5 * this.eyeJiggle.vx) * dt;
-    this.eyeJiggle.vy += (-54 * this.eyeJiggle.y - 4.5 * this.eyeJiggle.vy) * dt;
-    this.eyeJiggle.x = THREE.MathUtils.clamp(this.eyeJiggle.x + this.eyeJiggle.vx * dt, -0.28, 0.28);
-    this.eyeJiggle.y = THREE.MathUtils.clamp(this.eyeJiggle.y + this.eyeJiggle.vy * dt, -0.28, 0.28);
-    this.leftPupil.position.x = 0.22 + this.eyeJiggle.x;
-    this.leftPupil.position.y = 0.05 + this.eyeJiggle.y;
-    this.rightPupil.position.x = -0.22 - this.eyeJiggle.x * 0.85;
-    this.rightPupil.position.y = 0.05 - this.eyeJiggle.y * 0.85;
+    // Eye tracking + impact jiggle
+    this.eyeJiggle.vx += (-54 * this.eyeJiggle.x - 5.2 * this.eyeJiggle.vx) * dt;
+    this.eyeJiggle.vy += (-54 * this.eyeJiggle.y - 5.2 * this.eyeJiggle.vy) * dt;
+    this.eyeJiggle.x = THREE.MathUtils.clamp(this.eyeJiggle.x + this.eyeJiggle.vx * dt, -0.24, 0.24);
+    this.eyeJiggle.y = THREE.MathUtils.clamp(this.eyeJiggle.y + this.eyeJiggle.vy * dt, -0.24, 0.24);
 
-    // Expressive eyebrows
+    const eyeTrackX = THREE.MathUtils.clamp(wrappedYaw * 0.22, -0.22, 0.22);
+    const eyeTrackY = THREE.MathUtils.clamp(-targetNeckPitch * 0.22, -0.18, 0.18);
+    this.leftPupil.position.x = 0.08 + eyeTrackX + this.eyeJiggle.x;
+    this.leftPupil.position.y = 0.04 + eyeTrackY + this.eyeJiggle.y;
+    this.rightPupil.position.x = -0.08 + eyeTrackX + this.eyeJiggle.x * 0.9;
+    this.rightPupil.position.y = 0.04 + eyeTrackY + this.eyeJiggle.y * 0.9;
+
     this.leftBrow.rotation.z = Math.PI / 2 - 0.36 * this.browAnger;
     this.rightBrow.rotation.z = Math.PI / 2 + 0.36 * this.browAnger;
-    this.leftBrow.position.y = 4.52 - this.browAnger * 0.24;
-    this.rightBrow.position.y = 4.52 - this.browAnger * 0.24;
+    this.leftBrow.position.y = 3.98 - this.browAnger * 0.22;
+    this.rightBrow.position.y = 3.98 - this.browAnger * 0.22;
 
-    // ---- LIMB ARTICULATION & FRANTIC MUPPET FLAIL ----
-    const speedRatio = this.physicsMode === 'grounded' ? Math.min(1, Math.hypot(this.vel.x, this.vel.z) / 8.5) : 0;
-    const gaitSwing = Math.sin(this.walkPhase) * 0.72 * speedRatio;
-
-    this.leftHip.rotation.x = gaitSwing + this.pose.lLegPitch;
-    this.rightHip.rotation.x = -gaitSwing + this.pose.rLegPitch;
-
-    this.torsoPivot.rotation.x = this.pose.torsoLeanX + Math.sin(this.walkPhase * 2) * 0.06 * speedRatio;
-    this.torsoPivot.rotation.z = this.pose.torsoLeanZ + Math.cos(this.walkPhase) * 0.12 * speedRatio;
-    this.torsoPivot.rotation.y = this.pose.torsoTwist;
-
-    const flail = Math.sin(time * 17 + (this.id === 'barnaby' ? 0 : 1.7)) * this.armFlailIntensity;
-    this.leftShoulder.rotation.x = this.pose.lArmPitch - gaitSwing * 0.55 + flail * 0.42;
-    this.leftShoulder.rotation.z = this.pose.lArmRoll + Math.abs(flail) * 0.52;
-    this.leftElbow.rotation.x = -Math.abs(this.pose.lElbow + flail * 0.55);
-
-    this.rightShoulder.rotation.x = this.pose.rArmPitch + gaitSwing * 0.55 - flail * 0.42;
-    this.rightShoulder.rotation.z = this.pose.rArmRoll - Math.abs(flail) * 0.52;
-    this.rightElbow.rotation.x = -Math.abs(this.pose.rElbow - flail * 0.55);
-
-    // Track hand velocities for aerodynamic wind wakes
+    // Track world hand velocities for air wakes
     this.root.updateMatrixWorld(true);
     const curR = this.rightHandPivot.getWorldPosition(new THREE.Vector3());
     const curL = this.leftHandPivot.getWorldPosition(new THREE.Vector3());
@@ -852,11 +1075,10 @@ export class MuppetPuppet {
 }
 
 /**
- * High-energy rampage & wrestling choreographer!
- * The two 80-foot Muppets sprint, grapple, hoist each other overhead, hurl each other
- * across Midtown into glass skyscrapers, execute flying spear tackles, sky-high suplex
- * body slams, launching uppercuts, and jump-stomps onto NYC taxis — with EVERY hit,
- * wall collision, and street landing resolved by the authentic Muppet physics engine.
+ * Athletic, cinematic kaiju-brawl director!
+ * Coordinates human-like boxing combos, rugby spear tackles, wrestling overhead throws
+ * into skyscrapers, sky-high suplex body slams, flying dropkicks, and jump stomps —
+ * while keeping EVERY impact governed strictly by real Muppet material physics.
  */
 export class MuppetBattleDirector {
   constructor(scene, city, onImpactCallback) {
@@ -867,43 +1089,49 @@ export class MuppetBattleDirector {
 
     this.barnaby = new MuppetPuppet(scene, {
       id: 'barnaby',
-      name: 'Barnaby (80ft Orange Monster)',
+      name: 'Barnaby (80ft Orange Titan)',
       primaryColor: '#eb6521',
       secondaryColor: '#bf3e0f',
       noseColor: '#7a2c8a',
       accentColor: '#19a89d',
       browColor: '#4c1d6b',
+      vestColor: '#25354a',
+      pantsColor: '#28303b',
+      shoeColor: '#c93b2b',
       startX: -10.5,
-      startZ: -4.0,
-      startRot: Math.PI * 0.45,
+      startZ: -4.5,
+      startRot: Math.PI * 0.42,
       hasBowtie: true,
+      hasCollar: false,
       hasEars: false,
     });
 
     this.growlda = new MuppetPuppet(scene, {
       id: 'growlda',
-      name: 'Growlda (80ft Teal Beast)',
+      name: 'Growlda (80ft Teal Titan)',
       primaryColor: '#1ca687',
       secondaryColor: '#0e6e5c',
       noseColor: '#f2c12e',
       accentColor: '#eb3b8b',
-      browColor: '#d4267a',
+      browColor: '#c42170',
+      vestColor: '#591e40',
+      pantsColor: '#242933',
+      shoeColor: '#2c6eb5',
       startX: 10.5,
-      startZ: 4.0,
-      startRot: -Math.PI * 0.55,
-      hasBoa: true,
+      startZ: 4.5,
+      startRot: -Math.PI * 0.58,
+      hasBowtie: false,
+      hasCollar: true,
       hasEars: true,
     });
 
     this.puppets = [this.barnaby, this.growlda];
-
     this.currentAction = null;
     this.actionTimer = 0;
     this.phaseFlags = {};
     this.cycleIndex = 0;
     this.attackerToggle = 0;
 
-    // Kick off immediately with a wild flying spear tackle!
     this.startAction('SPEAR_TACKLE');
   }
 
@@ -918,23 +1146,13 @@ export class MuppetBattleDirector {
     this.startAction(actionType);
   }
 
-  _resetPuppetForAction(p) {
+  _prepPuppet(p) {
     if (p.physicsMode === 'grappled') {
       p.physicsMode = 'grounded';
       p.tumbleX = 0;
       p.tumbleZ = 0;
     }
-    p.armFlailIntensity = 0.45;
-    p.browAnger = 0.78;
-    p.pose.lLegPitch = 0;
-    p.pose.rLegPitch = 0;
-    p.pose.torsoLeanX = 0;
-    p.pose.torsoLeanZ = 0;
-    p.pose.torsoTwist = 0;
-    p.pose.lArmPitch = -0.4;
-    p.pose.rArmPitch = -0.4;
-    p.pose.lArmRoll = 0.4;
-    p.pose.rArmRoll = -0.4;
+    p.resetCombatStance();
   }
 
   startAction(type) {
@@ -946,53 +1164,45 @@ export class MuppetBattleDirector {
     this.actionTimer = 0;
     this.phaseFlags = {};
 
-    this._resetPuppetForAction(this.barnaby);
-    this._resetPuppetForAction(this.growlda);
+    this._prepPuppet(this.barnaby);
+    this._prepPuppet(this.growlda);
 
     if (type === 'SPEAR_TACKLE') {
-      // Attacker backs up slightly then CHARGES and LEAPS horizontally into a full-body spear tackle!
       attacker.targetPos.set(-13.5, 0, -9.5);
       victim.targetPos.set(3.5, 0, 2.5);
-      this.currentAction.duration = 4.2;
+      this.currentAction.duration = 4.4;
     } else if (type === 'OVERHEAD_HURL') {
-      // Attacker grabs victim, hoists them 35ft overhead, and HURLS them straight into a glass skyscraper!
       attacker.targetPos.set(-2.5, 0, 1.5);
       victim.targetPos.set(2.5, 0, -1.5);
-      // Aim throw straight toward one of the 4 corner skyscrapers!
       const corners = [
-        new THREE.Vector3(-22.5, 16, -22.5), // NW Metro Glass Tower
-        new THREE.Vector3(22.5, 15, -22.5),  // NE Henson Mercantile
-        new THREE.Vector3(-22.5, 16, 22.5),  // SW Apex Financial Glass
-        new THREE.Vector3(22.5, 14, 22.5),   // SE Grand Arcade & Plaza
+        new THREE.Vector3(-22.5, 16, -22.5),
+        new THREE.Vector3(22.5, 15, -22.5),
+        new THREE.Vector3(-22.5, 16, 22.5),
+        new THREE.Vector3(22.5, 14, 22.5),
       ];
       this.currentAction.throwTarget = corners[this.cycleIndex % corners.length];
-      this.currentAction.duration = 4.6;
+      this.currentAction.duration = 4.8;
     } else if (type === 'SUPLEX_BODY_SLAM') {
-      // Grapple, leap sky-high together, and POWERBOMB / BODY SLAM flat into the center intersection taxis!
       attacker.targetPos.set(-2.2, 0, 3.2);
       victim.targetPos.set(1.8, 0, 5.2);
-      this.currentAction.duration = 4.4;
+      this.currentAction.duration = 4.6;
     } else if (type === 'MEGA_UPPERCUT') {
-      // Rapid slap-slap exchange followed by a giant uppercut launching the opponent 22m skyward!
       attacker.targetPos.set(-3.2, 0, 0.5);
       victim.targetPos.set(3.2, 0, -0.5);
-      this.currentAction.duration = 4.5;
+      this.currentAction.duration = 4.6;
     } else if (type === 'FLYING_DROPKICK') {
-      // Attacker leaps feet-first in a wild Muppet dropkick sending victim crashing through streetlamps & umbrellas!
-      attacker.targetPos.set(-11.0, 0, -10.5);
+      attacker.targetPos.set(-11.5, 0, -10.5);
       victim.targetPos.set(5.5, 0, 5.5);
-      this.currentAction.duration = 4.2;
+      this.currentAction.duration = 4.4;
     } else if (type === 'TAXI_STOMP') {
-      // Attacker leaps 9m high and cannonball-stomps a yellow taxi while the other rushes in!
       attacker.targetPos.set(-4.2, 0, 7.5);
       victim.targetPos.set(9.0, 0, -4.5);
-      this.currentAction.duration = 3.8;
+      this.currentAction.duration = 4.0;
     } else if (type === 'BUILDING_HAYMAKER') {
-      // Sprints right up to NW Glass Tower and unleashes a full-spin haymaker!
       attacker.targetPos.set(-14.8, 0, -14.8);
       victim.targetPos.set(6.5, 0, 5.5);
       this.currentAction.targetCorner = new THREE.Vector3(-22.4, 15.5, -22.4);
-      this.currentAction.duration = 3.8;
+      this.currentAction.duration = 3.9;
     }
   }
 
@@ -1035,13 +1245,34 @@ export class MuppetBattleDirector {
     return result;
   }
 
+  /** Provide cinematic camera focal point (tracks active fight/flying titan!) */
+  getActionFocusPoint(out = new THREE.Vector3()) {
+    const a = this.barnaby;
+    const b = this.growlda;
+    // Favor an airborne flying titan so the camera dramatically tracks mid-air throws!
+    if (a.physicsMode === 'airborne' && b.physicsMode !== 'airborne') {
+      return out.set(a.root.position.x * 0.65 + b.root.position.x * 0.35, Math.max(10, a.comY * 0.85), a.root.position.z * 0.65 + b.root.position.z * 0.35);
+    }
+    if (b.physicsMode === 'airborne' && a.physicsMode !== 'airborne') {
+      return out.set(b.root.position.x * 0.65 + a.root.position.x * 0.35, Math.max(10, b.comY * 0.85), b.root.position.z * 0.65 + a.root.position.z * 0.35);
+    }
+    return out.set(
+      (a.root.position.x + b.root.position.x) * 0.5,
+      Math.max(10.5, (a.comY + b.comY) * 0.52),
+      (a.root.position.z + b.root.position.z) * 0.5
+    );
+  }
+
   update(dt, time) {
     this.actionTimer += dt;
     const t = this.actionTimer;
     const act = this.currentAction;
     const { attacker, victim } = act;
 
-    // Face each other whenever grounded
+    // Live human eye-lock on each other!
+    attacker.lookTarget.copy(victim.getHeadWorldPos());
+    victim.lookTarget.copy(attacker.getHeadWorldPos());
+
     const aToV = Math.atan2(
       victim.root.position.x - attacker.root.position.x,
       victim.root.position.z - attacker.root.position.z
@@ -1049,106 +1280,117 @@ export class MuppetBattleDirector {
     if (attacker.physicsMode === 'grounded') attacker.facingAngle = aToV;
     if (victim.physicsMode === 'grounded') victim.facingAngle = aToV + Math.PI;
 
-    // ---- 1. FLYING SPEAR TACKLE! ----
+    // ---- 1. ATHLETIC RUGBY/FOOTBALL SPEAR TACKLE! ----
     if (act.type === 'SPEAR_TACKLE') {
-      if (t < 0.85) {
-        // Sprint furiously toward victim, leaning forward!
+      if (t < 0.9) {
         attacker.targetPos.copy(victim.root.position);
-        attacker.pose.torsoLeanX = 0.42;
-        attacker.pose.lArmPitch = -1.3;
-        attacker.pose.rArmPitch = -1.3;
-        attacker.armFlailIntensity = 0.75;
-        attacker.mouthOpen = 0.85;
-        victim.armFlailIntensity = 0.8;
-        victim.pose.lArmPitch = -2.2;
-        victim.pose.rArmPitch = -2.2;
-      } else if (!this.phaseFlags.leaped && t >= 0.85) {
-        // LAUNCH HORIZONTALLY INTO FLYING TACKLE!
+        attacker.setPoseTargets({
+          spinePitch: 0.48,
+          lShoulderX: -1.1, lShoulderZ: 0.45, lElbow: -1.2, lFist: 0.9,
+          rShoulderX: -1.1, rShoulderZ: -0.45, rElbow: -1.2, rFist: 0.9,
+        });
+        attacker.mouthOpen = 0.72;
+        // Victim plants defensive guard bracing for impact!
+        victim.setPoseTargets({
+          pelvisDrop: 0.95, spinePitch: 0.2,
+          lShoulderX: -1.45, lShoulderZ: 0.25, lElbow: -1.5, lFist: 1.0,
+          rShoulderX: -1.45, rShoulderZ: -0.25, rElbow: -1.5, rFist: 1.0,
+        });
+      } else if (!this.phaseFlags.leaped && t >= 0.9) {
         this.phaseFlags.leaped = true;
         const dir = new THREE.Vector3().subVectors(victim.root.position, attacker.root.position);
         dir.y = 0;
         if (dir.lengthSq() < 0.01) dir.set(1, 0, 1);
         dir.normalize();
-        attacker.launchBallistic(dir.x * 26, 9.5, dir.z * 26, 2.2, 0.4, 0, this.profileKey);
-        attacker.tumbleX = 1.15; // Horizontal flying spear pose!
         this.currentAction.tackleDir = dir;
+
+        // Powerful horizontal athletic dive tackle!
+        attacker.launchBallistic(dir.x * 26.5, 9.2, dir.z * 26.5, 1.4, 0.2, 0, this.profileKey);
+        attacker.tumbleX = 1.25;
+        attacker.setPoseTargets({
+          lShoulderX: -2.2, lShoulderZ: 0.4, lElbow: -0.45, lFist: 0.2,
+          rShoulderX: -2.2, rShoulderZ: -0.4, rElbow: -0.45, rFist: 0.2,
+        });
         if (this.onImpact) {
           this.onImpact({ puppet: attacker, worldPos: attacker.getTorsoWorldPos(), result: null, eventTag: 'LAUNCH_WHOOSH' });
         }
       }
 
-      // Mid-air impact with victim!
       const distXZ = Math.hypot(
         attacker.root.position.x - victim.root.position.x,
         attacker.root.position.z - victim.root.position.z
       );
-      if (this.phaseFlags.leaped && !this.phaseFlags.hit && (distXZ < 7.2 || t > 1.35)) {
+      if (this.phaseFlags.leaped && !this.phaseFlags.hit && (distXZ < 7.2 || t > 1.4)) {
         this.phaseFlags.hit = true;
         const dir = this.currentAction.tackleDir || new THREE.Vector3(0.7, 0, 0.7);
         const midPos = new THREE.Vector3().addVectors(attacker.root.position, victim.root.position).multiplyScalar(0.5);
-        midPos.y = 12.5;
+        midPos.y = 12.2;
 
         this._emitImpact(attacker, midPos, 'muppet', 'torso', 19.5, dir, 'TACKLE_HIT');
-        attacker.triggerSquash(0.55);
-        victim.triggerSquash(0.68);
+        attacker.triggerSquash(0.52);
+        victim.triggerSquash(0.66);
         this.city.spawnLintBurst(midPos, new THREE.Color(victim.primaryColor).getHex(), 28);
 
-        // SEND VICTIM HURTLING ACROSS MIDTOWN INTO THE CORNER SKYSCRAPER & PLAZA!
-        victim.launchBallistic(dir.x * 30, 15.5, dir.z * 30, 6.2, 4.8, 5.0, this.profileKey);
-        // Attacker rebounds slightly & rolls through!
-        attacker.vel.set(dir.x * 8, 6.5, dir.z * 8);
-        attacker.tumbleVelX = 4.2;
+        victim.launchBallistic(dir.x * 30, 15.5, dir.z * 30, 5.8, 4.4, 4.8, this.profileKey);
+        attacker.vel.set(dir.x * 8.5, 6.2, dir.z * 8.5);
+        attacker.tumbleVelX = 3.8;
       }
     }
 
-    // ---- 2. GRAPPLE, HOIST OVERHEAD & HURL INTO SKYSCRAPER! ----
+    // ---- 2. ATHLETIC SQUAT-LIFT & OVERHEAD WRESTLING THROW INTO SKYSCRAPER! ----
     else if (act.type === 'OVERHEAD_HURL') {
       if (t < 0.9) {
-        // Rush into clinch!
         const mid = new THREE.Vector3().addVectors(attacker.root.position, victim.root.position).multiplyScalar(0.5);
         attacker.targetPos.set(mid.x - 1.5, 0, mid.z);
         victim.targetPos.set(mid.x + 1.5, 0, mid.z);
-        attacker.pose.lArmPitch = -1.6;
-        attacker.pose.rArmPitch = -1.6;
-        attacker.mouthOpen = 0.75;
-      } else if (t < 1.85) {
-        // HOIST SCREAMING 80-FOOT VICTIM HIGH OVERHEAD!
+        // Deep wrestling clinch squat!
+        attacker.setPoseTargets({
+          pelvisDrop: 1.55, spinePitch: 0.42,
+          lHipX: -0.75, lKnee: 1.35, rHipX: -0.75, rKnee: 1.35,
+          lShoulderX: -1.45, lShoulderZ: 0.35, lElbow: -0.8, lFist: 0.4,
+          rShoulderX: -1.45, rShoulderZ: -0.35, rElbow: -0.8, rFist: 0.4,
+        });
+      } else if (t < 1.9) {
         if (!this.phaseFlags.grabbed) {
           this.phaseFlags.grabbed = true;
           victim.physicsMode = 'grappled';
-          attacker.triggerSquash(0.28);
+          attacker.triggerSquash(0.26);
           if (this.onImpact) {
             this.onImpact({ puppet: victim, worldPos: victim.getTorsoWorldPos(), result: null, eventTag: 'GRAPPLE_LIFT' });
           }
         }
-        const liftProgress = Math.min(1, (t - 0.9) / 0.55);
+        const lift = Math.min(1, (t - 0.9) / 0.6);
         const throwCorner = act.throwTarget;
         attacker.facingAngle = Math.atan2(
           throwCorner.x - attacker.root.position.x,
           throwCorner.z - attacker.root.position.z
         );
-        attacker.pose.lArmPitch = -2.95;
-        attacker.pose.rArmPitch = -2.95;
-        attacker.pose.lArmRoll = 0.2;
-        attacker.pose.rArmRoll = -0.2;
-        attacker.pose.torsoLeanX = -0.28 * liftProgress;
-        attacker.armFlailIntensity = 0.2;
-        attacker.mouthOpen = 0.85;
+        attacker.lookTarget.copy(throwCorner);
 
-        // Position victim horizontally right above attacker's upstretched fuzzy hands!
+        // Drive upward from deep squat into full overhead press!
+        attacker.setPoseTargets({
+          pelvisDrop: THREE.MathUtils.lerp(1.6, 0.2, lift),
+          spinePitch: THREE.MathUtils.lerp(0.35, -0.22, lift),
+          spineTwist: lift > 0.7 ? -0.45 : 0, // Coil right before throwing!
+          lHipX: THREE.MathUtils.lerp(-0.8, -0.2, lift), lKnee: THREE.MathUtils.lerp(1.4, 0.35, lift),
+          rHipX: THREE.MathUtils.lerp(-0.8, -0.15, lift), rKnee: THREE.MathUtils.lerp(1.4, 0.3, lift),
+          lShoulderX: THREE.MathUtils.lerp(-1.4, -2.95, lift), lShoulderZ: 0.2, lElbow: THREE.MathUtils.lerp(-0.9, -0.18, lift), lFist: 0.75,
+          rShoulderX: THREE.MathUtils.lerp(-1.4, -2.95, lift), rShoulderZ: -0.2, rElbow: THREE.MathUtils.lerp(-0.9, -0.18, lift), rFist: 0.75,
+        });
+        attacker.mouthOpen = 0.65;
+
         const fwdX = Math.sin(attacker.root.rotation.y);
         const fwdZ = Math.cos(attacker.root.rotation.y);
         victim.root.position.set(
-          attacker.root.position.x + fwdX * 1.2,
+          attacker.root.position.x + fwdX * 1.1,
           0,
-          attacker.root.position.z + fwdZ * 1.2
+          attacker.root.position.z + fwdZ * 1.1
         );
-        victim.comY = THREE.MathUtils.lerp(13.0, 26.5, liftProgress);
+        victim.comY = THREE.MathUtils.lerp(13.2, 26.8, lift);
         victim.tumbleX = Math.PI * 0.52;
-        victim.tumbleZ = Math.sin(time * 22) * 0.25;
+        victim.tumbleZ = Math.sin(time * 14) * 0.16;
         victim.root.rotation.y = attacker.root.rotation.y + Math.PI * 0.5;
       } else if (!this.phaseFlags.thrown) {
-        // HURL VICTIM LIKE A GIANT BEANBAG STRAIGHT INTO THE SKYSCRAPER!
         this.phaseFlags.thrown = true;
         const throwCorner = act.throwTarget;
         const dir = new THREE.Vector3(
@@ -1157,12 +1399,14 @@ export class MuppetBattleDirector {
           throwCorner.z - attacker.root.position.z
         ).normalize();
 
-        attacker.pose.lArmPitch = -1.1;
-        attacker.pose.rArmPitch = -1.1;
-        attacker.pose.torsoLeanX = 0.45;
-        attacker.triggerSquash(0.32);
+        // Full athletic throwing follow-through!
+        attacker.setPoseTargets({
+          pelvisDrop: 0.85, spinePitch: 0.52, spineTwist: 0.55,
+          lShoulderX: -0.95, rShoulderX: -0.95, lElbow: -0.25, rElbow: -0.25, lFist: 0.1, rFist: 0.1,
+        });
+        attacker.triggerSquash(0.30);
 
-        victim.launchBallistic(dir.x * 34, 13.5, dir.z * 34, 7.5, 5.2, 6.0, this.profileKey);
+        victim.launchBallistic(dir.x * 34, 13.5, dir.z * 34, 7.2, 4.8, 5.5, this.profileKey);
         this.city.spawnLintBurst(
           new THREE.Vector3(attacker.root.position.x, 24, attacker.root.position.z),
           new THREE.Color(victim.primaryColor).getHex(),
@@ -1172,88 +1416,96 @@ export class MuppetBattleDirector {
           this.onImpact({ puppet: victim, worldPos: new THREE.Vector3(victim.root.position.x, victim.comY, victim.root.position.z), result: null, eventTag: 'LAUNCH_WHOOSH' });
         }
       } else {
-        // Attacker cheers & taunts while watching victim bounce off the building!
-        attacker.pose.lArmPitch = -2.4;
-        attacker.pose.rArmPitch = -2.4;
-        attacker.armFlailIntensity = 0.85;
+        // Confident chest-out fighter stance watching rival bounce off the skyscraper!
+        attacker.setPoseTargets({
+          pelvisDrop: 0.35, spinePitch: -0.08, spineTwist: 0,
+          lShoulderX: -0.9, lShoulderZ: 0.4, lElbow: -1.45, lFist: 1.0,
+          rShoulderX: -0.9, rShoulderZ: -0.4, rElbow: -1.45, rFist: 1.0,
+        });
       }
     }
 
-    // ---- 3. SKY-HIGH SUPLEX / POWERBOMB BODY SLAM! ----
+    // ---- 3. HIGH-FLYING SUPLEX / POWERBOMB BODY SLAM! ----
     else if (act.type === 'SUPLEX_BODY_SLAM') {
       if (t < 0.85) {
         attacker.targetPos.set(-1.5, 0, 5.0);
         victim.targetPos.set(1.5, 0, 5.8);
-        attacker.pose.lArmPitch = -1.5;
-        attacker.pose.rArmPitch = -1.5;
-      } else if (t < 1.8) {
-        // Both leap high into the air in a spinning wrestling slam!
+        attacker.setPoseTargets({
+          pelvisDrop: 1.65, spinePitch: 0.38,
+          lHipX: -0.85, lKnee: 1.45, rHipX: -0.85, rKnee: 1.45,
+          lShoulderX: -1.5, rShoulderX: -1.5, lElbow: -1.0, rElbow: -1.0,
+        });
+      } else if (t < 1.85) {
         if (!this.phaseFlags.grabbed) {
           this.phaseFlags.grabbed = true;
           victim.physicsMode = 'grappled';
         }
-        const u = (t - 0.85) / 0.95; // 0 -> 1
-        const arcY = Math.sin(u * Math.PI) * 16.5; // Soars 16.5m above the street!
+        const u = (t - 0.85) / 1.0;
+        const arcY = Math.sin(u * Math.PI) * 16.5;
         const slamX = THREE.MathUtils.lerp(0, -4.0, u);
-        const slamZ = THREE.MathUtils.lerp(5.2, 7.2, u); // Right over the intersection taxis!
+        const slamZ = THREE.MathUtils.lerp(5.2, 7.2, u);
 
         attacker.root.position.set(slamX, 0, slamZ);
-        attacker.comY = 11.5 + arcY;
-        attacker.tumbleX = -u * Math.PI * 0.42;
-        attacker.pose.lArmPitch = -2.4;
-        attacker.pose.rArmPitch = -2.4;
+        attacker.comY = 11.8 + arcY;
+        attacker.tumbleX = -u * Math.PI * 0.38;
+        attacker.setPoseTargets({
+          spinePitch: -0.25, lHipX: -0.65, lKnee: 1.15, rHipX: -0.65, rKnee: 1.15,
+          lShoulderX: -2.2, rShoulderX: -2.2, lElbow: -0.8, rElbow: -0.8,
+        });
 
-        victim.root.position.set(slamX + 1.5, 0, slamZ + 1.0);
-        victim.comY = 13.5 + arcY * 1.12;
-        victim.tumbleX = Math.PI * 0.55 + u * 2.2;
+        victim.root.position.set(slamX + 1.4, 0, slamZ + 1.0);
+        victim.comY = 13.8 + arcY * 1.12;
+        victim.tumbleX = Math.PI * 0.55 + u * 2.1;
         victim.tumbleZ = Math.PI * 0.25;
       } else if (!this.phaseFlags.slammed) {
-        // DRIVE VICTIM STRAIGHT DOWN INTO THE ASPHALT & YELLOW TAXIS!
         this.phaseFlags.slammed = true;
         victim.slamFlat(-28, 4.5, 3.5, 1);
-        attacker.launchBallistic(-7.5, 10.5, -5.5, -2.5, 1.5, 0, this.profileKey);
-        attacker.triggerSquash(0.45);
+        attacker.launchBallistic(-7.5, 10.2, -5.5, -1.8, 0.8, 0, this.profileKey);
+        attacker.triggerSquash(0.42);
         if (this.onImpact) {
           this.onImpact({ puppet: victim, worldPos: new THREE.Vector3(victim.root.position.x, victim.comY, victim.root.position.z), result: null, eventTag: 'LAUNCH_WHOOSH' });
         }
       }
     }
 
-    // ---- 4. FURIOUS SLAP-FLURRY INTO SKY-HIGH MEGA UPPERCUT! ----
+    // ---- 4. BOXING JAB-CROSS COMBO INTO SKY-LAUNCHING UPPERCUT! ----
     else if (act.type === 'MEGA_UPPERCUT') {
-      if (t < 1.15) {
-        // Rapid windmill Muppet slap-exchange!
-        attacker.targetPos.set(-3.0, 0, 0.5);
-        victim.targetPos.set(3.0, 0, -0.5);
-        attacker.armFlailIntensity = 1.05;
-        victim.armFlailIntensity = 1.05;
-        attacker.pose.lArmPitch = -1.6;
-        attacker.pose.rArmPitch = -1.6;
-        victim.pose.lArmPitch = -1.6;
-        victim.pose.rArmPitch = -1.6;
-        attacker.mouthOpen = 0.8;
-        victim.mouthOpen = 0.8;
-
-        if (!this.phaseFlags.slap1 && t > 0.65) {
-          this.phaseFlags.slap1 = true;
-          const mid = new THREE.Vector3(0, 14, 0);
-          this._emitImpact(victim, mid, 'muppet', 'fist', 13.5, new THREE.Vector3(-1, 0, 0));
-          attacker.triggerSquash(0.32);
-          victim.triggerSquash(0.45, 'left');
+      if (t < 0.72) {
+        // Sharp left jab stepping in!
+        attacker.targetPos.set(-3.2, 0, 0.5);
+        victim.targetPos.set(3.2, 0, -0.5);
+        attacker.setPoseTargets({
+          pelvisDrop: 0.65, spinePitch: 0.18, spineTwist: -0.58,
+          lShoulderX: -1.6, lShoulderZ: 0.1, lElbow: -0.15, lFist: 1.0,
+          rShoulderX: -1.1, rShoulderZ: -0.25, rElbow: -1.65, rFist: 1.0,
+        });
+        if (!this.phaseFlags.jab && t > 0.52) {
+          this.phaseFlags.jab = true;
+          const hit = victim.getHeadWorldPos();
+          this._emitImpact(attacker, hit, 'muppet', 'fist', 13.2, new THREE.Vector3(1, 0, 0));
+          attacker.triggerSquash(0.45, 'left');
+          victim.triggerSquash(0.32);
+          victim.setPoseTargets({ spinePitch: -0.28, spineTwist: -0.35 });
         }
-      } else if (t < 1.55) {
-        // Deep crouching wind-up for MEGA UPPERCUT!
-        attacker.pose.torsoLeanX = 0.35;
-        attacker.pose.torsoTwist = -0.95;
-        attacker.pose.rArmPitch = 0.65;
-        attacker.squash.y = 0.84;
+      } else if (t < 1.35) {
+        // Deep boxer bob-and-weave coil for the MEGA UPPERCUT!
+        attacker.setPoseTargets({
+          pelvisDrop: 1.85, spinePitch: 0.35, spineTwist: -0.92,
+          lHipX: -0.85, lKnee: 1.48, rHipX: -0.75, rKnee: 1.38,
+          rShoulderX: 0.45, rShoulderZ: -0.35, rElbow: -1.45, rFist: 1.0,
+          lShoulderX: -1.25, lElbow: -1.6, lFist: 1.0,
+        });
+        victim.resetCombatStance();
       } else if (!this.phaseFlags.uppercut) {
-        // BOOM — SKY-HIGH UPPERCUT LAUNCH!!
+        // EXPLOSIVE RISING UPPERCUT — FULL HIP & SHOULDER EXTENSION!
         this.phaseFlags.uppercut = true;
-        attacker.pose.torsoLeanX = -0.35;
-        attacker.pose.torsoTwist = 0.95;
-        attacker.pose.rArmPitch = -3.1;
-        attacker.triggerSquash(0.55, 'right');
+        attacker.setPoseTargets({
+          pelvisDrop: 0.15, spinePitch: -0.26, spineTwist: 0.92,
+          lHipX: -0.15, lKnee: 0.25, rHipX: -0.15, rKnee: 0.25,
+          rShoulderX: -2.95, rShoulderZ: -0.15, rElbow: -0.35, rFist: 1.0,
+          lShoulderX: -0.65, lElbow: -1.5,
+        });
+        attacker.triggerSquash(0.54, 'right');
 
         const hitPos = victim.getTorsoWorldPos();
         const dir = new THREE.Vector3().subVectors(victim.root.position, attacker.root.position);
@@ -1265,23 +1517,20 @@ export class MuppetBattleDirector {
         victim.triggerSquash(0.65);
         this.city.spawnLintBurst(hitPos, new THREE.Color(victim.primaryColor).getHex(), 32);
 
-        // Launches 80-ft puppet 20+ meters into the air doing frantic backflips!
-        victim.launchBallistic(dir.x * 24, 24.5, dir.z * 24, -8.5, 4.2, 7.0, this.profileKey);
+        victim.launchBallistic(dir.x * 24, 24.5, dir.z * 24, -8.2, 4.0, 6.5, this.profileKey);
         if (this.onImpact) {
           this.onImpact({ puppet: victim, worldPos: hitPos, result: null, eventTag: 'LAUNCH_WHOOSH' });
         }
-      } else {
-        attacker.pose.rArmPitch = -2.6;
-        attacker.armFlailIntensity = 0.7;
+      } else if (t > 2.2) {
+        attacker.resetCombatStance();
       }
     }
 
-    // ---- 5. FLYING DOUBLE-FOOT MUPPET DROPKICK! ----
+    // ---- 5. ATHLETIC FLYING DOUBLE-FOOT DROPKICK! ----
     else if (act.type === 'FLYING_DROPKICK') {
-      if (t < 0.75) {
+      if (t < 0.8) {
         attacker.targetPos.copy(victim.root.position);
-        attacker.armFlailIntensity = 0.85;
-        attacker.mouthOpen = 0.88;
+        attacker.mouthOpen = 0.72;
       } else if (!this.phaseFlags.kicked) {
         this.phaseFlags.kicked = true;
         const dir = new THREE.Vector3().subVectors(victim.root.position, attacker.root.position);
@@ -1290,11 +1539,12 @@ export class MuppetBattleDirector {
         dir.normalize();
         this.currentAction.kickDir = dir;
 
-        // Leap feet-first horizontally through the air!
-        attacker.launchBallistic(dir.x * 25, 11.5, dir.z * 25, -2.5, 0.6, 0, this.profileKey);
-        attacker.tumbleX = -1.35; // Feet pointed forward!
-        attacker.pose.lLegPitch = -0.6;
-        attacker.pose.rLegPitch = -0.6;
+        attacker.launchBallistic(dir.x * 25.5, 11.5, dir.z * 25.5, -2.2, 0.4, 0, this.profileKey);
+        attacker.tumbleX = -1.35;
+        attacker.setPoseTargets({
+          lHipX: -0.55, lKnee: 0.15, rHipX: -0.55, rKnee: 0.15,
+          lShoulderX: -0.6, lShoulderZ: 0.9, rShoulderX: -0.6, rShoulderZ: -0.9,
+        });
         if (this.onImpact) {
           this.onImpact({ puppet: attacker, worldPos: attacker.getTorsoWorldPos(), result: null, eventTag: 'LAUNCH_WHOOSH' });
         }
@@ -1304,7 +1554,7 @@ export class MuppetBattleDirector {
         attacker.root.position.x - victim.root.position.x,
         attacker.root.position.z - victim.root.position.z
       );
-      if (this.phaseFlags.kicked && !this.phaseFlags.hit && (distXZ < 7.8 || t > 1.25)) {
+      if (this.phaseFlags.kicked && !this.phaseFlags.hit && (distXZ < 7.8 || t > 1.3)) {
         this.phaseFlags.hit = true;
         const dir = this.currentAction.kickDir || new THREE.Vector3(0.7, 0, 0.7);
         const midPos = new THREE.Vector3().addVectors(attacker.root.position, victim.root.position).multiplyScalar(0.5);
@@ -1314,29 +1564,29 @@ export class MuppetBattleDirector {
         victim.triggerSquash(0.68);
         this.city.spawnLintBurst(midPos, new THREE.Color(victim.primaryColor).getHex(), 30);
 
-        // Victim goes flying sideways into the SE traffic signal & cafe plaza; attacker bounces backwards!
-        victim.launchBallistic(dir.x * 32, 14.5, dir.z * 32, 6.8, -5.5, 5.5, this.profileKey);
-        attacker.vel.set(-dir.x * 12, 8.5, -dir.z * 12);
-        attacker.tumbleVelX = -4.0;
+        victim.launchBallistic(dir.x * 32, 14.5, dir.z * 32, 6.4, -5.2, 5.2, this.profileKey);
+        attacker.vel.set(-dir.x * 11, 8.5, -dir.z * 11);
+        attacker.tumbleVelX = -3.6;
       }
     }
 
-    // ---- 6. LEAPING CANNONBALL TAXI STOMP! ----
+    // ---- 6. ATHLETIC LEAPING CANNONBALL TAXI STOMP! ----
     else if (act.type === 'TAXI_STOMP') {
       if (t < 0.85) {
-        attacker.pose.rLegPitch = -1.15;
-        attacker.pose.lArmPitch = -2.2;
-        attacker.pose.rArmPitch = -2.2;
-        attacker.mouthOpen = 0.88;
-        victim.armFlailIntensity = 0.8;
+        // Deep squat coil before explosive leap!
+        attacker.setPoseTargets({
+          pelvisDrop: 1.9, spinePitch: 0.42,
+          lHipX: -0.9, lKnee: 1.55, rHipX: -0.9, rKnee: 1.55,
+          lShoulderX: 0.55, rShoulderX: 0.55, lElbow: -0.4, rElbow: -0.4,
+        });
+        attacker.mouthOpen = 0.75;
       } else if (!this.phaseFlags.jumped) {
         this.phaseFlags.jumped = true;
-        // Big energetic 80-ft jump right over the intersection taxi!
         attacker.launchBallistic(
           (-4.2 - attacker.root.position.x) * 1.4,
-          17.5,
+          17.8,
           (7.5 - attacker.root.position.z) * 1.4,
-          0.35, 0, 0,
+          0.22, 0, 0,
           this.profileKey
         );
         if (this.onImpact) {
@@ -1346,14 +1596,15 @@ export class MuppetBattleDirector {
         this.phaseFlags.stomped = true;
         const stompPos = new THREE.Vector3(-4.2, 1.2, 7.5);
         const res = this._emitImpact(attacker, stompPos, 'carRoof', 'foot', 14.5, new THREE.Vector3(0, -1, 0), 'TAXI_STOMP');
-        attacker.triggerSquash(res.foamSquishStrain * 0.85);
-        attacker.browAnger = res.structuralBroken ? 0.95 : -0.8;
+        attacker.triggerSquash(res.foamSquishStrain * 0.82);
+        attacker.browAnger = res.structuralBroken ? 0.95 : -0.82;
       }
     }
 
-    // ---- 7. FULL-SPIN BUILDING HAYMAKER! ----
+    // ---- 7. BOXING CROSS HAYMAKER INTO SKYSCRAPER ----
     else if (act.type === 'BUILDING_HAYMAKER') {
       const corner = act.targetCorner;
+      attacker.lookTarget.copy(corner);
       if (attacker.physicsMode === 'grounded') {
         attacker.facingAngle = Math.atan2(
           corner.x - attacker.root.position.x,
@@ -1361,30 +1612,31 @@ export class MuppetBattleDirector {
         );
       }
       if (t < 1.15) {
-        attacker.pose.rArmPitch = -1.75;
-        attacker.pose.rArmRoll = -1.45;
-        attacker.pose.torsoTwist = -0.95;
-        attacker.mouthOpen = 0.85;
-      } else if (t < 1.65) {
-        attacker.pose.rArmPitch = -1.55;
-        attacker.pose.rArmRoll = 0.45;
-        attacker.pose.torsoTwist = 0.85;
-        attacker.pose.torsoLeanX = 0.32;
+        attacker.setPoseTargets({
+          pelvisDrop: 0.95, spinePitch: 0.16, spineTwist: -0.92,
+          rShoulderX: -1.55, rShoulderZ: -1.15, rElbow: -0.95, rFist: 1.0,
+          lShoulderX: -1.35, lElbow: -1.4, lFist: 1.0,
+        });
+        attacker.mouthOpen = 0.75;
+      } else if (t < 1.7) {
+        attacker.setPoseTargets({
+          pelvisDrop: 0.65, spinePitch: 0.28, spineTwist: 0.88,
+          rShoulderX: -1.55, rShoulderZ: 0.28, rElbow: -0.1, rFist: 1.0,
+        });
         if (!this.phaseFlags.punched && t > 1.32) {
           this.phaseFlags.punched = true;
           const dir = new THREE.Vector3().subVectors(corner, attacker.root.position).normalize();
           const res = this._emitImpact(attacker, corner, 'curtainGlass', 'fist', 18.2, dir, 'TOWER_PUNCH');
           attacker.triggerSquash(res.foamSquishStrain, 'right');
           attacker.browAnger = res.structuralBroken ? 0.95 : -0.9;
-          // Dry foam punch bounces the attacker slightly backward in surprise!
           if (!res.structuralBroken) {
-            attacker.launchBallistic(-dir.x * 11, 7.5, -dir.z * 11, -2.5, 0.8, 0, this.profileKey);
+            attacker.launchBallistic(-dir.x * 10.5, 7.2, -dir.z * 10.5, -2.0, 0.5, 0, this.profileKey);
           }
         }
       }
     }
 
-    // ---- STEP BOTH PUPPETS & DYNAMIC WALL/GROUND COLLISIONS ----
+    // ---- STEP BOTH TITANS & DYNAMIC COLLISIONS ----
     const handleDynamicCollision = (puppet, hitPos, targetType, bodyPart, speed, dir, tag) => {
       this._emitImpact(puppet, hitPos, targetType, bodyPart, speed, dir, tag);
     };

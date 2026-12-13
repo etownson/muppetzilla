@@ -16,6 +16,10 @@
 </head>
 <body>
   <div id="canvas-container"></div>
+  <div class="cinema-vignette"></div>
+  <div class="cinema-bar cinema-bar-top"></div>
+  <div class="cinema-bar cinema-bar-bottom"></div>
+  <button id="restore-hud-btn">Show Controls (H)</button>
   <div id="callouts-layer"></div>
 
   <!-- Top-left Broadcast Status & Physics-Driven Crowd Headline -->
@@ -23,8 +27,8 @@
     <div class="brand-pill">
       <span class="live-dot"></span>
       <div>
-        <div class="brand-title">Midtown Live — 80ft Puppet Physics Sim</div>
-        <div class="brand-sub">Drag to orbit · Scroll to zoom · Real polyfoam contact mechanics</div>
+        <div class="brand-title">Muppetzilla — Midtown Clash</div>
+        <div class="brand-sub">80ft Anthropomorphic Polyfoam Titans · Drag to orbit · Press H for Clean Cinema</div>
       </div>
     </div>
 
@@ -37,10 +41,10 @@
   </div>
 
   <!-- Right Collapsible Physics & Crowd Telemetry Panel -->
-  <aside id="lab-panel" class="lab-panel">
+  <aside id="lab-panel" class="lab-panel collapsed">
     <div id="lab-header" class="lab-header">
       <h2>Physics &amp; Crowd Lab</h2>
-      <button id="collapse-btn" class="collapse-btn" title="Toggle panel">▾</button>
+      <button id="collapse-btn" class="collapse-btn" title="Toggle panel">▸</button>
     </div>
 
     <div class="lab-body">
@@ -140,10 +144,10 @@
   <!-- Bottom Camera & Trigger Dock -->
   <nav class="bottom-dock">
     <div class="dock-group">
-      <button class="dock-btn cam-btn active" data-cam="street">Street Witness</button>
-      <button class="dock-btn cam-btn" data-cam="helicopter">Chopper Orbit</button>
-      <button class="dock-btn cam-btn" data-cam="plaza">Cafe Plaza</button>
-      <button class="dock-btn cam-btn" data-cam="auto">Auto Cam</button>
+      <button class="dock-btn cam-btn active" data-cam="director">Cinema Director</button>
+      <button class="dock-btn cam-btn" data-cam="street">Street Level</button>
+      <button class="dock-btn cam-btn" data-cam="tower">5th Floor</button>
+      <button class="dock-btn cam-btn" data-cam="helicopter">Chopper Crane</button>
     </div>
 
     <div class="dock-divider"></div>
@@ -162,6 +166,7 @@
     <div class="dock-group">
       <button id="sound-btn" class="dock-btn">Sound: Off</button>
       <button id="callouts-btn" class="dock-btn active">Labels: On</button>
+      <button id="cinema-btn" class="dock-btn">Clean Cinema</button>
     </div>
   </nav>
 
