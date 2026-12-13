@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Muppetzilla — 80ft Realistic Puppet Physics City Rampage</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="callouts-layer"></div>
+
+  <!-- Top-left Broadcast Status & Physics-Driven Crowd Headline -->
+  <div class="top-left-hud">
+    <div class="brand-pill">
+      <span class="live-dot"></span>
+      <div>
+        <div class="brand-title">Midtown Live — 80ft Puppet Physics Sim</div>
+        <div class="brand-sub">Drag to orbit · Scroll to zoom · Real polyfoam contact mechanics</div>
+      </div>
+    </div>
+
+    <div id="crowd-headline" class="crowd-headline">
+      <div class="headline-label">Emergent Crowd Psychology</div>
+      <div id="headline-text" class="headline-text">
+        MASS PANIC: 420 pedestrians fleeing two 80-foot monsters towering over Midtown!
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Collapsible Physics & Crowd Telemetry Panel -->
+  <aside id="lab-panel" class="lab-panel">
+    <div id="lab-header" class="lab-header">
+      <h2>Physics &amp; Crowd Lab</h2>
+      <button id="collapse-btn" class="collapse-btn" title="Toggle panel">▾</button>
+    </div>
+
+    <div class="lab-body">
+      <div>
+        <div class="section-title">Puppet Material Construction</div>
+        <div class="profile-grid">
+          <button class="profile-btn active" data-profile="authentic">
+            <span class="p-name">Authentic Muppet Foam (Default)</span>
+            <span class="p-desc">Scott polyfoam (30 kg/m³) + Antron fleece + poly-fil · ~5.3 tons</span>
+          </button>
+          <button class="profile-btn" data-profile="waterlogged">
+            <span class="p-name">Rain-Soaked Sponge Foam</span>
+            <span class="p-desc">Open-cell foam absorbs ~27.5 tons rainwater · heavy wet slams</span>
+          </button>
+          <button class="profile-btn" data-profile="denseKaiju">
+            <span class="p-name">Control: Solid Kaiju Flesh</span>
+            <span class="p-desc">1,050 kg/m³ tissue &amp; bone (~546 tons) · proves physics drives damage</span>
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">80-Foot Puppet Physical Specs</div>
+        <div class="specs-grid">
+          <div class="spec-card">
+            <div class="spec-label">Height / Mass</div>
+            <div id="spec-mass" class="spec-val">80 ft · 4.9 t</div>
+          </div>
+          <div class="spec-card">
+            <div class="spec-label">Bulk Density</div>
+            <div id="spec-density" class="spec-val">9.4 kg/m³</div>
+          </div>
+          <div class="spec-card">
+            <div class="spec-label">Foot Pressure</div>
+            <div id="spec-foot" class="spec-val">4.2 kPa (0.6 PSI)</div>
+          </div>
+          <div class="spec-card">
+            <div class="spec-label">Foam Buckling Cap</div>
+            <div id="spec-plateau" class="spec-val">9.5 kPa</div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">Crowd Reaction (420 Pedestrians)</div>
+        <div class="crowd-bar-track">
+          <div id="bar-panic" class="seg-panic" style="width: 100%"></div>
+          <div id="bar-confused" class="seg-confused" style="width: 0%"></div>
+          <div id="bar-filming" class="seg-filming" style="width: 0%"></div>
+          <div id="bar-cheering" class="seg-cheering" style="width: 0%"></div>
+        </div>
+        <div class="crowd-legend">
+          <div class="legend-item">
+            <span class="legend-left"><span class="dot" style="background:var(--accent-red)"></span>Fleeing</span>
+            <strong id="cnt-panic">420</strong>
+          </div>
+          <div class="legend-item">
+            <span class="legend-left"><span class="dot" style="background:var(--accent-amber)"></span>Confused</span>
+            <strong id="cnt-confused">0</strong>
+          </div>
+          <div class="legend-item">
+            <span class="legend-left"><span class="dot" style="background:var(--accent-blue)"></span>Filming 📱</span>
+            <strong id="cnt-filming">0</strong>
+          </div>
+          <div class="legend-item">
+            <span class="legend-left"><span class="dot" style="background:var(--accent-teal)"></span>Cheering</span>
+            <strong id="cnt-cheering">0</strong>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">Actual Physics-Determined Damage</div>
+        <div class="damage-grid">
+          <div id="row-windows" class="dmg-row zero"><span>Windows Broken</span><span id="dmg-windows" class="dmg-num">0</span></div>
+          <div id="row-cars" class="dmg-row zero"><span>Cars Crushed</span><span id="dmg-cars" class="dmg-num">0</span></div>
+          <div id="row-smudges" class="dmg-row warn"><span>Fleece Smudges</span><span id="dmg-smudges" class="dmg-num">0</span></div>
+          <div id="row-alarms" class="dmg-row warn"><span>Car Alarms</span><span id="dmg-alarms" class="dmg-num">0</span></div>
+          <div id="row-poles" class="dmg-row warn"><span>Poles Bent</span><span id="dmg-poles" class="dmg-num">0</span></div>
+          <div id="row-props" class="dmg-row warn"><span>Umbrellas/Trash</span><span id="dmg-props" class="dmg-num">0</span></div>
+          <div id="row-fuzz" class="dmg-row zero" style="grid-column: span 2"><span>Antron Fuzz / Lint Shed</span><span id="dmg-fuzz" class="dmg-num">0.0 kg</span></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">Live Contact Stress Telemetry</div>
+        <div id="impact-log" class="impact-log">
+          <div class="log-entry">
+            <div class="log-title">Awaiting first impact...</div>
+            <div class="log-detail">Concrete yield: 25,000 kPa · Glass: 62 kPa · Car roof: 22 kPa</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Bottom Camera & Trigger Dock -->
+  <nav class="bottom-dock">
+    <div class="dock-group">
+      <button class="dock-btn cam-btn active" data-cam="street">Street Witness</button>
+      <button class="dock-btn cam-btn" data-cam="helicopter">Chopper Orbit</button>
+      <button class="dock-btn cam-btn" data-cam="plaza">Cafe Plaza</button>
+      <button class="dock-btn cam-btn" data-cam="auto">Auto Cam</button>
+    </div>
+
+    <div class="dock-divider"></div>
+
+    <div class="dock-group">
+      <button class="dock-btn action-btn" data-action="BUILDING_HAYMAKER">Punch Tower</button>
+      <button class="dock-btn action-btn" data-action="TAXI_STOMP">Stomp Taxi</button>
+      <button class="dock-btn action-btn" data-action="BRAWL_CLASH">Muppet Brawl</button>
+      <button class="dock-btn action-btn" data-action="BODY_SLAM">Plaza Slam</button>
+    </div>
+
+    <div class="dock-divider"></div>
+
+    <div class="dock-group">
+      <button id="sound-btn" class="dock-btn">Sound: Off</button>
+      <button id="callouts-btn" class="dock-btn active">Labels: On</button>
+    </div>
+  </nav>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
