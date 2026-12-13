@@ -38,6 +38,32 @@ export class SoundEngine {
     return buf;
   }
 
+  playLaunchWhoosh(isScream = true) {
+    if (!this.enabled || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Giant plush air-displacement whoosh!
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this._createNoiseBuffer(0.55);
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(220, now);
+    filter.frequency.exponentialRampToValueAtTime(780, now + 0.24);
+    filter.frequency.exponentialRampToValueAtTime(180, now + 0.52);
+    filter.Q.value = 1.6;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.01, now);
+    gain.gain.linearRampToValueAtTime(0.42, now + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    noise.start(now);
+
+    if (isScream) {
+      this._playMuppetWarble();
+    }
+  }
+
   playImpact(impactResult) {
     if (!this.enabled || !this.ctx) return;
     const { outcomeCode } = impactResult;

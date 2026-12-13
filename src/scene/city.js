@@ -720,12 +720,13 @@ export class CityEnvironment {
       const b = this.findNearestBuilding(worldPos);
       if (b && outcomeCode === 'GLASS_SMUDGE') {
         this.damageStats.fleeceSmudges++;
-        this._spawnFleeceSmudgeDecal(b, worldPos, puppetColorHex);
+        const smudgeSize = impactResult.bodyPart === 'torso' ? 7.2 : 3.8;
+        this._spawnFleeceSmudgeDecal(b, worldPos, puppetColorHex, smudgeSize);
       }
       if (b) {
         // Tiny harmless tremor on the building
-        b.shakeTime = 0.2;
-        b.shakeAmp = 0.03;
+        b.shakeTime = 0.25;
+        b.shakeAmp = impactResult.bodyPart === 'torso' ? 0.06 : 0.03;
       }
     } else if (outcomeCode === 'GLASS_SHATTER') {
       const b = this.findNearestBuilding(worldPos);
@@ -866,7 +867,7 @@ export class CityEnvironment {
     }
   }
 
-  _spawnFleeceSmudgeDecal(building, worldPos, colorHex) {
+  _spawnFleeceSmudgeDecal(building, worldPos, colorHex, size = 3.8) {
     // Clamp smudge onto the nearest exterior facade plane of the building
     const lx = worldPos.x - building.x;
     const lz = worldPos.z - building.z;
@@ -874,11 +875,11 @@ export class CityEnvironment {
       map: this.fuzzTexture,
       color: colorHex,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 3.8), mat);
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
     const y = THREE.MathUtils.clamp(worldPos.y, 5.5, building.height - 3);
 
     if (Math.abs(lx) > Math.abs(lz)) {

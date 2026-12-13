@@ -215,12 +215,13 @@ export function solveImpact({
 
   if (bodyPart === 'foot') {
     effectiveMass = specs.footMassKg;
-    area = Math.max(contactAreaM2, 10.5);
-    thickness = 1.8;
+    area = Math.max(contactAreaM2, 11.5);
+    thickness = p.id === 'denseKaiju' ? 1.1 : 2.2;
   } else if (bodyPart === 'torso') {
     effectiveMass = specs.torsoMassKg;
-    area = Math.max(contactAreaM2, 24.0);
-    thickness = 2.6;
+    // An 80ft hollow foam torso (~7.8m diameter) flattens & wraps over a huge ~48 m^2 cushion patch!
+    area = Math.max(contactAreaM2, p.id === 'denseKaiju' ? 22.0 : 48.0);
+    thickness = p.id === 'denseKaiju' ? 1.6 : 4.8;
   } else if (bodyPart === 'armRod') {
     effectiveMass = specs.armRodTipMassKg;
     area = 0.08; // Concentrated spring-steel rod contact!

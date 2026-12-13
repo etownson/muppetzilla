@@ -254,8 +254,8 @@ export class CrowdSystem {
       }
       const distNear = Math.sqrt(minDistSq);
 
-      // Direct physical foot/body collision check!
-      if (a.boopTimer <= 0 && distNear < 4.1) {
+      // Direct physical foot/body collision check (only when puppet is near street level, not soaring overhead!)
+      if (a.boopTimer <= 0 && distNear < 4.4 && nearP.comY < 14.5) {
         const pushDirX = (a.x - nearP.root.position.x) / Math.max(distNear, 0.1);
         const pushDirZ = (a.z - nearP.root.position.z) / Math.max(distNear, 0.1);
 

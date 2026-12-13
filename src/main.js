@@ -129,22 +129,22 @@ const CROWD_QUOTES = {
     'CALL THE NATIONAL GUARD!!',
   ],
   CONFUSED: [
-    'Wait... did its fist just SQUISH flat?!',
-    'Hold on — that window didn\'t even crack?!',
-    'Is that... giant orange craft felt?!',
-    'Why is it raining bright neon lint?!',
+    'Wait... he just slammed into the 6th floor and BOUNCED OFF?!',
+    'Hold on — that skyscraper window didn\'t even crack?!',
+    'Did he just body-slam an 80-foot sofa cushion onto a cab?!',
+    'Why is it snowing bright orange and teal lint?!',
   ],
   FILMING: [
-    'OMG THEY\'RE GIANT MUPPETS! 📱',
-    'MY TAXI IS FINE — JUST COVERED IN FUZZ! 😂',
-    'Bro look at the ping-pong ball eyes!! 📱',
-    'Streaming this live from Midtown!! 📱',
+    'OMG HE JUST HURLED HIM LIKE A GIANT BEANBAG! 📱',
+    'MY TAXI IS FINE — IT JUST BOUNCED LIKE A TRAMPOLINE! 😂',
+    'Bro look at him flying end-over-end with googly eyes!! 📱',
+    'LIVE FROM MIDTOWN: 80-FOOT PLUSHIE WRESTLING!! 📱',
   ],
   CHEERING: [
-    'GO ORANGE GUY!! HIT HIM WITH THE BOWTIE!!',
-    'IT BOUNCED OFF LIKE A GIANT SOFA CUSHION!!',
-    '10/10 BEST COMMUTE EVER!!',
-    'BOOP THE GIANT PLUSH FOOT!!',
+    'THROW HIM AGAIN!! SUPLEX HIM!!',
+    'IT BOUNCED TWICE OFF THE ASPHALT LIKE A PILLOW!!',
+    '10/10 BEST MIDTOWN COMMUTE EVER!!',
+    'LOOK OUT — INCOMING GIANT ORANGE PLUSHIE!! 😂',
   ],
   DESTRUCTIVE: [
     'THAT GLASS JUST SHATTERED — RUN!!',
@@ -202,6 +202,11 @@ const city = new CityEnvironment(scene);
 
 let currentProfile = 'authentic';
 let crowdQuoteCooldown = 0;
+let cameraShake = 0;
+
+function addCameraShake(amount) {
+  cameraShake = Math.min(1.1, cameraShake + amount);
+}
 
 const impactLogEl = document.getElementById('impact-log');
 
@@ -233,20 +238,38 @@ const crowd = new CrowdSystem(scene, city, (puppet, pos, impact) => {
   }
 });
 
-const battle = new MuppetBattleDirector(scene, city, ({ puppet, worldPos, result }) => {
+const battle = new MuppetBattleDirector(scene, city, ({ puppet, worldPos, result, eventTag }) => {
+  // Handle pure airborne launch / grapple whooshes (no solid surface impact yet)
+  if (!result) {
+    if (eventTag === 'LAUNCH_WHOOSH') {
+      sound.playLaunchWhoosh(true);
+      spawnCallout(worldPos.clone().add(new THREE.Vector3(0, 3.0, 0)), 'WHOOOOSH!! 80ft Foam Launch!', 'callout-physics', 2.2);
+    } else if (eventTag === 'GRAPPLE_LIFT') {
+      sound.playLaunchWhoosh(true);
+    }
+    return;
+  }
+
   // 1. Feed REAL physics impact result directly into crowd psychology!
   crowd.observeImpact(worldPos, result);
 
-  // 2. Synthesize physics-driven sound!
+  // 2. Synthesize physics-driven sound & dynamic camera impact punch!
   sound.playImpact(result);
+  addCameraShake(result.structuralBroken ? 0.65 : (eventTag === 'WALL_SLAM' || eventTag === 'BODY_LANDING' ? 0.34 : 0.22));
 
   // 3. Log exact stress & yield numbers in telemetry drawer!
   appendImpactLog(puppet.name, result);
 
   // 4. Show crisp 3D physics callout right at the point of contact!
-  const callPos = worldPos.clone().add(new THREE.Vector3(0, 2.4, 0));
+  const callPos = worldPos.clone().add(new THREE.Vector3(0, 2.6, 0));
   if (result.structuralBroken) {
     spawnCallout(callPos, `${result.peakStressKPa.toFixed(0)} kPa > Yield! ${result.outcomeCode.replace('_', ' ')}!`, 'callout-physics destructive', 3.8);
+  } else if (eventTag === 'WALL_SLAM') {
+    spawnCallout(callPos, `WALL BOUNCE! ${result.peakStressKPa.toFixed(1)} kPa · 0% Broken (Giant Fleece Smudge!)`, 'callout-physics harmless', 3.8);
+  } else if (eventTag === 'UPPERCUT_LAUNCH') {
+    spawnCallout(callPos, `SKY LAUNCH! ${result.peakStressKPa.toFixed(1)} kPa · 5.3t Hollow Foam Airborne!`, 'callout-physics harmless', 3.4);
+  } else if (eventTag === 'TACKLE_HIT' || eventTag === 'DROPKICK_HIT') {
+    spawnCallout(callPos, `PLUSH SLAM! ${result.peakStressKPa.toFixed(1)} kPa · Giant Lint Explosion!`, 'callout-physics harmless', 3.4);
   } else if (result.outcomeCode === 'GLASS_SMUDGE') {
     spawnCallout(callPos, `SQUISH! ${result.peakStressKPa.toFixed(1)} kPa (vs 62 kPa glass) · 0% Broken!`, 'callout-physics harmless', 3.8);
   } else if (result.outcomeCode === 'CAR_BOUNCED') {
@@ -327,8 +350,8 @@ function setMaterialProfile(profileKey) {
     damageLevel: 0,
   });
 
-  // Kick straight into a building punch so the user immediately sees the physical difference!
-  battle.queueManualAction('BUILDING_HAYMAKER');
+  // Kick straight into an overhead throw into a glass tower so the user sees the physical difference immediately!
+  battle.queueManualAction('OVERHEAD_HURL');
 }
 
 document.querySelectorAll('.profile-btn').forEach((btn) => {
@@ -453,6 +476,18 @@ function animate() {
 
   controls.update();
 
+  // Apply crisp impact micro-shake temporarily during render (never drifts OrbitControls!)
+  const shakeOffset = new THREE.Vector3();
+  if (cameraShake > 0.005) {
+    cameraShake *= Math.exp(-8.5 * dt);
+    shakeOffset.set(
+      (Math.random() - 0.5) * cameraShake * 0.9,
+      (Math.random() - 0.5) * cameraShake * 0.9,
+      (Math.random() - 0.5) * cameraShake * 0.6
+    );
+    camera.position.add(shakeOffset);
+  }
+
   // Step physics, 80ft Muppet choreography, city dynamics, and crowd psychology
   battle.update(dt, elapsed);
   city.update(dt, elapsed);
@@ -466,6 +501,11 @@ function animate() {
   }
 
   renderer.render(scene, camera);
+
+  // Restore un-shaken camera position so OrbitControls stays rock-steady
+  if (shakeOffset.lengthSq() > 0) {
+    camera.position.sub(shakeOffset);
+  }
 }
 
 window.addEventListener('resize', () => {
