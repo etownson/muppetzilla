@@ -1,3 +1,4 @@
+import { buildFingers, setGrip } from './hands.js';
 import { Footwork, reach } from './kinematics.js';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -439,26 +440,13 @@ export class MuppetPuppet {
       palm.castShadow = true;
       handPivot.add(palm);
 
-      const fingersGroup = new THREE.Group();
-      fingersGroup.position.set(0, -0.78, 0.1);
-      handPivot.add(fingersGroup);
+      const fingers = buildFingers(side, fleeceMat);
+      setGrip(fingers, 0.85);
+      handPivot.add(fingers);
 
-      for (let f = -1; f <= 1; f++) {
-        const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 1.25, 6, 10), fleeceMat);
-        finger.position.set(f * 0.68, -0.68, 0.05);
-        finger.rotation.z = f * 0.12;
-        finger.castShadow = true;
-        fingersGroup.add(finger);
-      }
-      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.38, 1.0, 6, 10), fleeceMat);
-      thumb.position.set(-side * 1.12, -0.35, 0.42);
-      thumb.rotation.z = side * 0.72;
-      thumb.rotation.x = -0.35;
-      thumb.castShadow = true;
-      handPivot.add(thumb);
-
-      for (const mesh of [deltoid,upperArm,forearm,palm]) fleecePile(mesh,furTuftMat,2000,0.34);
-      return { shoulder, elbow, handPivot, fingersGroup, palm };
+      for (const mesh of [deltoid,upperArm,forearm]) fleecePile(mesh,furTuftMat,2000,0.34);
+      fleecePile(palm,furTuftMat,1300,0.13);
+      return { shoulder, elbow, handPivot, fingers, palm };
     };
 
     const leftArm = buildArm(-1);
@@ -467,13 +455,13 @@ export class MuppetPuppet {
     this.leftShoulder = leftArm.shoulder;
     this.leftElbow = leftArm.elbow;
     this.leftHandPivot = leftArm.handPivot;
-    this.leftFingers = leftArm.fingersGroup;
+    this.leftFingers = leftArm.fingers;
 
     this.rightPalm = rightArm.palm;
     this.rightShoulder = rightArm.shoulder;
     this.rightElbow = rightArm.elbow;
     this.rightHandPivot = rightArm.handPivot;
-    this.rightFingers = rightArm.fingersGroup;
+    this.rightFingers = rightArm.fingers;
 
     this.chestPivot.add(this.leftShoulder, this.rightShoulder);
 
@@ -976,11 +964,11 @@ export class MuppetPuppet {
 
     this.leftShoulder.rotation.set(cp.lShoulderX, 0, cp.lShoulderZ);
     this.leftElbow.rotation.set(cp.lElbow, 0, 0);
-    this.leftFingers.rotation.x = -cp.lFist * 1.45; // Curls cleanly into boxing fist!
+    setGrip(this.leftFingers, cp.lFist);
 
     this.rightShoulder.rotation.set(cp.rShoulderX, 0, cp.rShoulderZ);
     this.rightElbow.rotation.set(cp.rElbow, 0, 0);
-    this.rightFingers.rotation.x = -cp.rFist * 1.45;
+    setGrip(this.rightFingers, cp.rFist);
 
     // 3. SOFT-BODY POLYFOAM SQUASH & FACIAL EXPRESSION
     const kSquash = profileKey === 'denseKaiju' ? 115 : 65;
@@ -1357,6 +1345,10 @@ export class MuppetBattleDirector {
         a.flyingKick = kick;
         cue('LAUNCH_WHOOSH');
       }
+    }
+
+    if (punch) {
+      a.targetPose[punch.side > 0 ? 'rFist' : 'lFist'] = 0.85 + 0.15*punch.extend;
     }
 
     // ---- STEP BOTH TITANS & DYNAMIC COLLISIONS ----
