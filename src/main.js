@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 import { createDaySkyTexture } from './scene/textures.js';
+import { Atmosphere } from './scene/atmosphere.js';
 import { CityEnvironment } from './scene/city.js';
 import { MuppetBattleDirector } from './scene/muppets.js';
 import { CrowdSystem } from './crowd/crowdSystem.js';
@@ -22,7 +23,10 @@ const calloutsLayer = document.getElementById('callouts-layer');
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+function pixelRatio() {
+  return Math.min(window.devicePixelRatio,1.25,Math.sqrt(2400000/(innerWidth*innerHeight)));
+}
+renderer.setPixelRatio(pixelRatio());
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -38,11 +42,14 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const envRT = pmrem.fromEquirectangular(skyTex);
 scene.environment = envRT.texture;
 scene.background = skyTex;
-scene.fog = new THREE.FogExp2(0xd8c3b0, 0.0044); // Warm late-afternoon urban haze
+scene.backgroundIntensity = 1.55;
+scene.environmentIntensity = 0.53;
+pmrem.dispose();
+scene.fog = new THREE.FogExp2(0x936e78, 0.0068); // Warm late-afternoon urban haze
 
 // Low-angle diagonal golden-hour key sunlight casting dramatic long shadows
-const sunLight = new THREE.DirectionalLight(0xffddb0, 3.35);
-sunLight.position.set(54, 42, 46);
+const sunLight = new THREE.DirectionalLight(0xff9d4c, 4.5);
+sunLight.position.set(-10, 32, -71);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.width = 2048;
 sunLight.shadow.mapSize.height = 2048;
@@ -58,16 +65,16 @@ sunLight.shadow.normalBias = 0.04;
 scene.add(sunLight);
 
 // Cool sky-to-warm-asphalt cinema fill (classic teal-shadow / amber-key contrast)
-const hemiLight = new THREE.HemisphereLight(0x7fb4e8, 0x54453a, 0.92);
+const hemiLight = new THREE.HemisphereLight(0x90bcff, 0x855562, 1.1);
 scene.add(hemiLight);
 
 // Dramatic warm rim-backlight to catch shaggy Antron fleece silhouettes
-const rimLight = new THREE.DirectionalLight(0xffb878, 1.05);
-rimLight.position.set(-48, 26, -42);
+const rimLight = new THREE.DirectionalLight(0xffecd9, 1.55);
+rimLight.position.set(15, 28, 46);
 scene.add(rimLight);
 
 // Floating golden-hour sunlit dust & ambient lint motes in the urban canyon
-const dustCount = 260;
+const dustCount = 440;
 const dustPositions = new Float32Array(dustCount * 3);
 for (let i = 0; i < dustCount; i++) {
   dustPositions[i * 3] = (Math.random() - 0.5) * 68;
@@ -78,7 +85,7 @@ const dustGeo = new THREE.BufferGeometry();
 dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
 const dustMat = new THREE.PointsMaterial({
   color: 0xffe9c8,
-  size: 0.22,
+  size: 0.085,
   transparent: true,
   opacity: 0.42,
   depthWrite: false,
@@ -89,12 +96,17 @@ scene.add(ambientDust);
 // ---- 2. CAMERA, ORBIT CONTROLS & BLOCKBUSTER CINEMA DIRECTOR ----
 const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.25, 450);
 
+// The mirror uses the default layer. Keep fine fibers and particles in
+// the main view only, where they survive rasterization.
+camera.layers.enable(1);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.06;
-controls.maxPolarAngle = Math.PI * 0.493;
+controls.maxPolarAngle = Math.PI * 0.9;
 controls.minDistance = 8;
-controls.maxDistance = 125;
+controls.maxDistance = 100;
+controls.enablePan = false;
+camera.position.set(0,4,36);
 
 // Post-processing pipeline (subtle filmic bloom on glass glints, car alarms, & smartphones!)
 let composer = null;
@@ -104,142 +116,146 @@ try {
   composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.22, // Subtle cinema bloom strength
+    0.28, // Subtle cinema bloom strength
     0.45, // Soft radius
-    0.85  // Only bright specular glints, headlights, & screens bloom
+    0.79  // Only bright specular glints, headlights, & screens bloom
   );
   composer.addPass(bloomPass);
-  composer.addPass(new OutputPass());
+  const grade = new OutputPass();
+  grade.material.fragmentShader = grade.material.fragmentShader.replace(/}\s*$/, `
+    vec3 c = gl_FragColor.rgb;
+    float lum = dot(c,vec3(0.2126,0.7152,0.0722));
+    c = mix(vec3(lum), c, 1.22);
+    c = (c-0.43)*1.095 + 0.43;
+    c += vec3(-0.014,0.012,0.032)*(1.0-smoothstep(0.1,0.56,lum));
+    float grain = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(0.06711,0.00584))));
+    gl_FragColor.rgb = c + (grain-0.5)*0.026;
+  }`);
+  composer.addPass(grade);
 } catch (_) {
   composer = null;
 }
 
-const CAMERA_PRESETS = {
-  street: {
-    pos: new THREE.Vector3(24.5, 2.2, 26.5),
-    target: new THREE.Vector3(0.0, 12.6, 0.0),
-    fov: 48,
-  },
-  tower: {
-    pos: new THREE.Vector3(-24.0, 15.5, 24.5),
-    target: new THREE.Vector3(1.5, 13.0, -2.0),
-    fov: 44,
-  },
-  helicopter: {
-    pos: new THREE.Vector3(44.0, 34.0, 44.0),
-    target: new THREE.Vector3(0.0, 9.5, 0.0),
-    fov: 45,
-  },
+const presets = {
+  street: [3, 2.6, 39],
+  tower: [-14, 21, 37],
+  helicopter: [12, 47, 37],
 };
-
-// Film-school curated shot list for the autonomous Cinema Director!
-const DIRECTOR_SHOTS = [
-  {
-    name: 'Low-Angle Hero Street',
-    basePos: new THREE.Vector3(23.5, 2.1, 25.5),
-    dollyVel: new THREE.Vector3(-1.3, 0.08, 0.45),
-    fov: 46,
-    duration: 5.8,
-  },
-  {
-    name: '5th-Floor Tower Action',
-    basePos: new THREE.Vector3(-23.5, 14.5, 23.0),
-    dollyVel: new THREE.Vector3(1.1, -0.35, 0.7),
-    fov: 42,
-    duration: 5.4,
-  },
-  {
-    name: 'Crosswalk Tracking Dolly',
-    basePos: new THREE.Vector3(-25.0, 2.6, -18.5),
-    dollyVel: new THREE.Vector3(0.6, 0.12, 1.8),
-    fov: 48,
-    duration: 5.6,
-  },
-  {
-    name: 'News Chopper Crane Sweep',
-    basePos: new THREE.Vector3(38.0, 28.5, -34.0),
-    dollyVel: new THREE.Vector3(-2.6, -0.6, 1.9),
-    fov: 44,
-    duration: 5.8,
-  },
+const shots = [
+  [-5, 4.4, 36, 1.1], [11, 13, 40, -1.3], [-10, 3.6, 39, 1.6],
+  [7, 29, 34, -1.4], [-3, 8, 36, 1.2], [12, 6, 38, -1.6],
 ];
+const $ = id => document.getElementById(id);
+const moves = [...document.querySelectorAll('.action-btn')];
+const camButtons = [...document.querySelectorAll('.cam-btn')];
+let mode = 'director', lastAction, shotTime = 0, shotIndex = -1;
+let trackingThrow = false;
+let paused = false, rate = 1, shake = 0, hitTime = 0, elapsed = 0;
+const focus = new THREE.Vector3();
+const offset = new THREE.Vector3();
 
-let activeCamMode = 'director';
-let directorShotIdx = 0;
-let directorShotTimer = 0;
-let camTransition = null;
-const smoothedFocus = new THREE.Vector3(0, 11.5, 0);
-
-function applyDirectorShot(idx) {
-  directorShotIdx = idx % DIRECTOR_SHOTS.length;
-  directorShotTimer = 0;
-  const shot = DIRECTOR_SHOTS[directorShotIdx];
-  camera.position.copy(shot.basePos);
-  camera.fov = shot.fov;
-  camera.updateProjectionMatrix();
-}
-
-function setCameraPreset(mode) {
-  activeCamMode = mode;
-  document.querySelectorAll('.cam-btn').forEach((b) => {
-    b.classList.toggle('active', b.dataset.cam === mode);
-  });
-  if (mode === 'director') {
-    camTransition = null;
-    applyDirectorShot(directorShotIdx);
-  } else if (CAMERA_PRESETS[mode]) {
-    const preset = CAMERA_PRESETS[mode];
-    camTransition = {
-      startPos: camera.position.clone(),
-      endPos: preset.pos.clone(),
-      startTarget: controls.target.clone(),
-      endTarget: preset.target.clone(),
-      startFov: camera.fov,
-      endFov: preset.fov,
-      t: 0,
-    };
+function setMode(next) {
+  mode = next;
+  const button = camButtons.find(b => b.dataset.cam === next);
+  $('cam-menu').querySelector('span').textContent = button?.textContent || 'Orbit';
+  for (const b of camButtons) b.classList.toggle('active', b === button);
+  if (next !== 'manual') {
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = true;
   }
+  toggleMenu(false);
+  shotTime = 0;
 }
 
-applyDirectorShot(0);
-controls.target.copy(smoothedFocus);
-controls.update();
+function frameAction(dt) {
+  const act = battle.currentAction;
+  if (act !== lastAction) {
+    lastAction = act;
+    shotTime = 0;
+    shotIndex = (shotIndex + 1) % shots.length;
+    for (const b of moves) {
+      b.classList.toggle('active',b.dataset.action === act.type);
+      b.classList.remove('queued');
+      b.setAttribute('aria-pressed',String(b.dataset.action === act.type));
+    }
+  }
+  if (mode === 'manual') return;
+  // Cut on motion. Watch the thrown fighter reach the tower from a
+  // cross-street angle, then return to the two-shot on the first bounce.
+  const follow = mode === 'director' && act.type === 'OVERHEAD_HURL'
+    && battle.actionTimer > 2.51 && act.victim.physicsMode === 'airborne'
+    && act.victim.groundBounceCount === 0;
+  if (follow !== trackingThrow) {
+    trackingThrow = follow;
+    shotTime = 0;
+  }
+  // Look down the open street past the punching shoulder, keeping the
+  // corner and the point of contact clear of the other fighter.
+  if (mode === 'director' && act.type === 'BUILDING_HAYMAKER') {
+    const p = act.attacker;
+    focus.copy(p.root.position);
+    focus.x -= act.sign*3.2;
+    focus.y = 13.8;
+    focus.z -= 3;
+    controls.target.lerp(focus, shotTime === 0 ? 1 : 1-Math.exp(-dt*5));
+    camera.position.set(-act.sign * 20.5, 8 + shotTime*0.55, 15 + 0.56*p.root.position.z);
+    const distance = camera.position.distanceTo(controls.target);
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(40,30/camera.aspect)/(2*distance)));
+    camera.updateProjectionMatrix();
+    shotTime += dt;
+    return;
+  }
+  if (follow) {
+    const victim = act.victim;
+    focus.copy(victim.root.position);
+    focus.y = victim.comY;
+    controls.target.lerp(focus,shotTime === 0 ? 1 : 1 - Math.exp(-dt * 10));
+    camera.position.set(act.sign * (4 + shotTime*3),10 + shotTime*2,12);
+    const distance = camera.position.distanceTo(controls.target);
+    const span = Math.max(34,33 / camera.aspect);
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(span/(2*distance)));
+    camera.updateProjectionMatrix();
+    shotTime += dt;
+    return;
+  }
+  const [a,b] = battle.puppets;
+  // Return to the thrower's open side so their back cannot obscure
+  // the landing down the avenue.
+  const landing = act.type === 'OVERHEAD_HURL' && battle.actionTimer > 2.51;
+  const shot = landing ? [14 * act.sign, 18, 38, -act.sign] : shots[shotIndex];
+  const [x,y,z,truck = 0] = presets[mode] || shot;
+  const high = Math.max(a.comY,b.comY);
+  const lift = Math.max(0,high - 13);
+  const gap = Math.abs(a.root.position.x - b.root.position.x);
+  const centreX = (a.root.position.x + b.root.position.x) * 0.5;
+  const centreZ = (a.root.position.z + b.root.position.z) * 0.5;
+  const low = y < 7;
+  const height = (low ? 12.85 : 12.9) + lift * 0.45;
+  focus.set(centreX,height,centreZ);
+  const blend = shotTime === 0 ? 1 : 1 - Math.exp(-dt*5.3);
+  controls.target.lerp(focus,blend);
+  const reach = Math.max(...battle.puppets.map(p => Math.abs(p.getHeadWorldPos().x - centreX)));
+  const horizontalSpan = Math.max(gap + 19,reach*2 + 15) + Math.abs(a.root.position.z - b.root.position.z)*0.18;
+  const fit = Math.max(1,horizontalSpan / (36 * camera.aspect));
+  const separation = Math.abs(a.root.position.z - b.root.position.z);
+  const wide = Math.max(lift * 0.94, (gap - 20) * 0.54, 0) + 0.36*separation;
+  const drift = truck * Math.min(shotTime,8);
+  const dolly = mode === 'director' ? 3.6 * Math.sin(Math.min(shotTime,5)*0.64) : 0;
+  camera.position.set(THREE.MathUtils.clamp(x + drift + controls.target.x*0.48,-15,15),
+    y + Math.sin(shotTime*0.92)*0.21 + lift*0.15,
+    z + controls.target.z - dolly);
+  const dist = camera.position.distanceTo(controls.target);
+  const span = Math.max((low ? 36.5 : 38.5) + wide - dolly*0.42,36 * fit);
+  // Preserve horizontal framing on phones without driving through buildings.
+  const fov = THREE.MathUtils.radToDeg(2 * Math.atan(span / (2 * dist)));
+  camera.fov += (fov - camera.fov) * blend;
+  camera.updateProjectionMatrix();
+  shotTime += dt;
+}
 
-// ---- 3. FLOATING 3D-PROJECTED PHYSICS & CROWD CALLOUTS ----
-let showCallouts = true;
+let showCallouts = false;
 const activeCallouts = [];
-
-const CROWD_QUOTES = {
-  PANIC: [
-    'RUN!! 80-FOOT MONSTERS IN MIDTOWN!!',
-    'GET OUT OF THE INTERSECTION!!',
-    'OH NO — HE\'S THROWING HIM AT THE TOWER!!',
-    'WATCH OUT FOR THE FALLING GLASS!!',
-  ],
-  CONFUSED: [
-    'Wait... he just slammed into the 6th floor and BOUNCED OFF?!',
-    'Hold on — that skyscraper window didn\'t even crack?!',
-    'Did he just body-slam an 80-foot foam cushion onto a cab?!',
-    'Why is it snowing bright orange and teal lint?!',
-  ],
-  FILMING: [
-    'OMG HE JUST HURLED HIM LIKE A GIANT BEANBAG! 📱',
-    'MY TAXI IS FINE — IT JUST BOUNCED LIKE A TRAMPOLINE! 😂',
-    'Bro look at the foam sneakers and stitched vest!! 📱',
-    'LIVE FROM MIDTOWN: 80-FOOT PLUSH TITAN WRESTLING!! 📱',
-  ],
-  CHEERING: [
-    'THROW HIM AGAIN!! SUPLEX HIM!!',
-    'IT BOUNCED TWICE OFF THE ASPHALT LIKE A SOFA CUSHION!!',
-    '10/10 BEST MIDTOWN COMMUTE EVER!!',
-    'LOOK OUT — INCOMING GIANT ORANGE PLUSHIE!! 😂',
-  ],
-  DESTRUCTIVE: [
-    'THAT GLASS JUST SHATTERED — RUN!!',
-    'IT CRUSHED THE TAXI!! GET BACK!!',
-    'THE WET FOAM IS TOO HEAVY!! FLEE!!',
-  ],
-};
 
 function spawnCallout(worldPos, text, cssClass = 'callout-physics', duration = 3.4) {
   if (!showCallouts || document.body.classList.contains('clean-cinema')) return;
@@ -288,114 +304,41 @@ function updateCallouts(dt) {
 // ---- 4. INSTANTIATE CITY, 80FT ANTHROPOMORPHIC MUPPETS, CROWD & SOUND ----
 const sound = new SoundEngine();
 const city = new CityEnvironment(scene);
+const impactLogEl = $('impact-log');
 
-let currentProfile = 'authentic';
-let crowdQuoteCooldown = 0;
-let cameraShake = 0;
-let slowMoTimer = 0; // Cinema bullet-time micro-hitstop on massive impacts!
-
-function addCameraShake(amount) {
-  cameraShake = Math.min(1.05, cameraShake + amount);
-}
-
-function triggerCinemaHitstop(durationSec = 0.24) {
-  slowMoTimer = Math.max(slowMoTimer, durationSec);
-}
-
-const impactLogEl = document.getElementById('impact-log');
-
-function appendImpactLog(puppetName, result) {
+function appendImpactLog(puppetName,result) {
   const entry = document.createElement('div');
-  let cls = 'log-entry';
-  if (result.structuralBroken) cls += ' destructive';
-  else if (result.damageLevel > 0.04) cls += ' minor';
-  entry.className = cls;
-
-  const shortPuppet = puppetName.split(' ')[0];
-  entry.innerHTML = `
-    <div class="log-title">${shortPuppet} → ${result.targetLabel}</div>
-    <div class="log-detail">${result.summary}</div>
-  `;
+  entry.className = 'log-entry' + (result.structuralBroken ? ' destructive' : '');
+  entry.innerHTML = `<div class="log-title">${puppetName.split(' ')[0]} → ${result.targetLabel}</div>
+    <div class="log-detail">${result.summary}</div>`;
   impactLogEl.prepend(entry);
-  while (impactLogEl.children.length > 8) {
-    impactLogEl.lastChild.remove();
-  }
+  while (impactLogEl.children.length > 8) impactLogEl.lastChild.remove();
 }
 
-const crowd = new CrowdSystem(scene, city, (puppet, pos, impact) => {
-  sound.playImpact(impact);
-  appendImpactLog(puppet.name, impact);
-  if (impact.outcomeCode === 'PILLOW_BOOP') {
-    spawnCallout(pos.clone().add(new THREE.Vector3(0, 2.5, 0)), `FWOMP! ${impact.peakStressKPa.toFixed(1)} kPa — Harmless Foam Bump!`, 'callout-physics harmless', 3.2);
-  } else {
-    spawnCallout(pos.clone().add(new THREE.Vector3(0, 2.5, 0)), `IMPACT ${impact.peakStressKPa.toFixed(0)} kPa — Severe!`, 'callout-physics destructive', 3.2);
-  }
-});
-
-const battle = new MuppetBattleDirector(scene, city, ({ puppet, worldPos, result, eventTag }) => {
+const crowd = new CrowdSystem(scene, city, (puppet,pos,impact) => appendImpactLog(puppet.name,impact));
+const battle = new MuppetBattleDirector(scene,city,({puppet,worldPos,result,eventTag}) => {
+  const pan = THREE.MathUtils.clamp(worldPos.clone().project(camera).x,-1,1);
   if (!result) {
-    if (eventTag === 'LAUNCH_WHOOSH') {
-      sound.playLaunchWhoosh(true);
-    } else if (eventTag === 'GRAPPLE_LIFT') {
-      sound.playLaunchWhoosh(false);
-    }
+    sound.playLaunchWhoosh(eventTag === 'LAUNCH_WHOOSH',pan);
     return;
   }
-
-  // 1. Feed REAL physics impact result directly into crowd psychology!
-  crowd.observeImpact(worldPos, result);
-
-  // 2. Sound, camera shake & subtle cinema slow-motion hitstop on marquee hits!
-  sound.playImpact(result);
-  addCameraShake(result.structuralBroken ? 0.65 : (eventTag === 'WALL_SLAM' || eventTag === 'BODY_LANDING' ? 0.36 : 0.22));
-  if (eventTag === 'WALL_SLAM' || eventTag === 'UPPERCUT_LAUNCH' || eventTag === 'TACKLE_HIT' || result.structuralBroken) {
-    triggerCinemaHitstop(0.22);
-  }
-
-  // 3. Telemetry log
-  appendImpactLog(puppet.name, result);
-
-  // 4. Crisp 3D contact callout
-  const callPos = worldPos.clone().add(new THREE.Vector3(0, 2.8, 0));
-  if (result.structuralBroken) {
-    spawnCallout(callPos, `${result.peakStressKPa.toFixed(0)} kPa > Yield! ${result.outcomeCode.replace('_', ' ')}!`, 'callout-physics destructive', 3.6);
-  } else if (eventTag === 'WALL_SLAM') {
-    spawnCallout(callPos, `WALL BOUNCE! ${result.peakStressKPa.toFixed(1)} kPa · 0% Broken (Giant Fleece Smudge!)`, 'callout-physics harmless', 3.6);
-  } else if (eventTag === 'UPPERCUT_LAUNCH') {
-    spawnCallout(callPos, `SKY LAUNCH! ${result.peakStressKPa.toFixed(1)} kPa · 5.3t Hollow Foam Airborne!`, 'callout-physics harmless', 3.2);
-  } else if (eventTag === 'TACKLE_HIT' || eventTag === 'DROPKICK_HIT') {
-    spawnCallout(callPos, `FOAM SLAM! ${result.peakStressKPa.toFixed(1)} kPa · Giant Lint Cloud!`, 'callout-physics harmless', 3.2);
-  } else if (result.outcomeCode === 'GLASS_SMUDGE') {
-    spawnCallout(callPos, `SQUISH! ${result.peakStressKPa.toFixed(1)} kPa (vs 62 kPa glass) · 0% Broken!`, 'callout-physics harmless', 3.6);
-  } else if (result.outcomeCode === 'CAR_BOUNCED') {
-    spawnCallout(callPos, `BOING! ${result.peakStressKPa.toFixed(1)} kPa · Taxi Undamaged (Alarm On!)`, 'callout-physics harmless', 3.6);
-  } else if (result.outcomeCode === 'HARMLESS_SQUISH') {
-    spawnCallout(callPos, `FWOMP! ${result.peakStressKPa.toFixed(1)} kPa · Foam Squished ${(result.foamSquishStrain * 100).toFixed(0)}%`, 'callout-physics harmless', 3.4);
-  } else if (result.outcomeCode === 'POLE_BENT') {
-    spawnCallout(callPos, `TWANG! Pole Bent (${result.peakForceKN.toFixed(1)} kN lateral clip)`, 'callout-physics', 3.2);
-  }
-
-  // 5. Organic witness reaction bubble
-  if (crowdQuoteCooldown <= 0) {
-    crowdQuoteCooldown = 3.6;
-    setTimeout(() => {
-      const counts = crowd.counts;
-      let bucket = 'PANIC';
-      if (result.structuralBroken) bucket = 'DESTRUCTIVE';
-      else if (counts.cheering > 120) bucket = 'CHEERING';
-      else if (counts.filming > 110) bucket = 'FILMING';
-      else if (counts.confused > 70) bucket = 'CONFUSED';
-
-      const quotes = CROWD_QUOTES[bucket];
-      const quote = quotes[Math.floor(Math.random() * quotes.length)];
-      const angle = Math.random() * Math.PI * 2;
-      const wPos = new THREE.Vector3(Math.cos(angle) * 19.5, 2.8, Math.sin(angle) * 19.5);
-      spawnCallout(wPos, `"${quote}"`, 'callout-crowd', 3.4);
-    }, 550);
-  }
+  crowd.observeImpact(worldPos,result);
+  sound.playImpact(result,pan,eventTag);
+  atmosphere.burst(worldPos,result);
+  const weight = result.visualSpectacle * (result.structuralBroken ? 1.35 : 1);
+  shake = Math.max(shake, weight * (eventTag === 'JAB' ? 0.16 : 0.56));
+  if (eventTag !== 'JAB' && eventTag !== 'POLE_CLIP') hitTime = 0.32;
+  appendImpactLog(puppet.name,result);
+  spawnCallout(worldPos.clone().add(new THREE.Vector3(0,2.4,0)),
+    `${result.peakStressKPa.toFixed(1)} kPa · ${Math.round(result.kineticEnergyKJ)} kJ`, 'impact', 1.8);
 });
+battle.onStep = (point, weight) => {
+  const pan = THREE.MathUtils.clamp(point.clone().project(camera).x,-1,1);
+  sound.playStep(pan, weight);
+  shake = Math.max(shake, 0.048 * weight);
+};
+const atmosphere = new Atmosphere(scene,city,battle.puppets);
 
-// ---- 5. HUD & MATERIAL PROFILE BINDINGS ----
 function updateSpecsHUD(profileKey) {
   const specs = computePuppetSpecs(profileKey);
   document.getElementById('spec-mass').textContent = `80 ft · ${specs.totalMassTons.toFixed(1)} t`;
@@ -407,7 +350,7 @@ function updateSpecsHUD(profileKey) {
 }
 
 function setMaterialProfile(profileKey) {
-  currentProfile = profileKey;
+
   const prof = MATERIAL_PROFILES[profileKey];
 
   document.querySelectorAll('.profile-btn').forEach((b) => {
@@ -419,21 +362,25 @@ function setMaterialProfile(profileKey) {
   battle.setMaterialProfile(profileKey);
   crowd.setMaterialProfile(profileKey);
 
+  scene.backgroundIntensity = prof.isRaining ? 0.48 : 1.55;
+  scene.backgroundRotation.y = prof.isRaining ? Math.PI / 2 : 0;
+  scene.backgroundBlurriness = prof.isRaining ? 0.44 : 0;
+  sound.raining = prof.isRaining;
   if (prof.isRaining) {
     sunLight.intensity = 1.5;
     sunLight.color.setHex(0xbcd0e6);
-    hemiLight.intensity = 0.72;
-    rimLight.intensity = 0.45;
+    hemiLight.intensity = 1.22;
+    rimLight.intensity = 1.26;
     scene.fog.color.setHex(0x7c8e9e);
     scene.fog.density = 0.0076;
     ambientDust.visible = false;
   } else {
-    sunLight.intensity = 3.35;
-    sunLight.color.setHex(0xffddb0);
-    hemiLight.intensity = 0.92;
-    rimLight.intensity = 1.05;
-    scene.fog.color.setHex(0xd8c3b0);
-    scene.fog.density = 0.0044;
+    sunLight.intensity = 4.5;
+    sunLight.color.setHex(0xff9d4c);
+    hemiLight.intensity = 1.1;
+    rimLight.intensity = 1.55;
+    scene.fog.color.setHex(0x936e78);
+    scene.fog.density = 0.0068;
     ambientDust.visible = true;
   }
 
@@ -454,54 +401,73 @@ document.querySelectorAll('.profile-btn').forEach((btn) => {
   btn.addEventListener('click', () => setMaterialProfile(btn.dataset.profile));
 });
 
-document.querySelectorAll('.cam-btn').forEach((btn) => {
-  btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
-});
-
-document.querySelectorAll('.action-btn').forEach((btn) => {
-  btn.addEventListener('click', () => battle.queueManualAction(btn.dataset.action));
-});
-
-const soundBtn = document.getElementById('sound-btn');
-soundBtn.addEventListener('click', () => {
-  const on = sound.toggle();
-  soundBtn.textContent = on ? 'Sound: On' : 'Sound: Off';
-  soundBtn.classList.toggle('sound-on', on);
-});
-
-const calloutsBtn = document.getElementById('callouts-btn');
-calloutsBtn.addEventListener('click', () => {
-  showCallouts = !showCallouts;
-  calloutsBtn.textContent = showCallouts ? 'Labels: On' : 'Labels: Off';
-  calloutsBtn.classList.toggle('active', showCallouts);
-});
-
-function toggleCleanCinema() {
+function toggleMenu(open) {
+  $('cameras').hidden = !open;
+  $('cam-menu').setAttribute('aria-expanded',String(open));
+}
+function toggleLab(open) {
+  $('lab-panel').hidden = !open;
+  $('lab-btn').setAttribute('aria-expanded',String(open));
+  if (open) updateTelemetryHUD();
+}
+function toggleClean() {
+  toggleMenu(false);
+  toggleLab(false);
   document.body.classList.toggle('clean-cinema');
 }
-
-document.getElementById('cinema-btn').addEventListener('click', toggleCleanCinema);
-document.getElementById('restore-hud-btn').addEventListener('click', toggleCleanCinema);
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'h' || e.key === 'H') toggleCleanCinema();
+function togglePause() {
+  paused = !paused;
+  $('pause').setAttribute('aria-pressed',String(paused));
+  $('pause').setAttribute('aria-label',paused ? 'Play' : 'Pause');
+  $('pause').title = paused ? 'Play (Space)' : 'Pause (Space)';
+  sound.setPaused(paused);
+}
+$('lab-btn').onclick = () => toggleLab($('lab-panel').hidden);
+$('collapse-btn').onclick = () => toggleLab(false);
+$('cam-menu').onclick = () => toggleMenu($('cameras').hidden);
+$('cinema-btn').onclick = $('restore-hud-btn').onclick = toggleClean;
+$('pause').onclick = togglePause;
+$('speed').onclick = () => {
+  rate = rate === 1 ? 0.5 : rate === 0.5 ? 0.25 : rate === 0.25 ? 1.5 : 1;
+  $('speed').textContent = rate + '×';
+};
+$('sound-btn').onclick = () => {
+  const on = sound.toggle();
+  $('sound-btn').setAttribute('aria-pressed',String(on));
+  $('sound-btn').querySelector('span').textContent = on ? 'Sound on' : 'Sound off';
+};
+$('callouts-btn').onclick = () => {
+  showCallouts = !showCallouts;
+  $('callouts-btn').setAttribute('aria-pressed',String(showCallouts));
+  $('callouts-btn').textContent = 'Impact labels ' + (showCallouts ? 'on' : 'off');
+};
+for (const button of camButtons) button.onclick = () => setMode(button.dataset.cam);
+for (const button of moves) button.onclick = () => {
+  if (paused) togglePause();
+  battle.queueManualAction(button.dataset.action);
+  for (const b of moves) b.classList.toggle('queued',battle.queued === b.dataset.action);
+};
+window.addEventListener('pointerdown',e => {
+  if (!e.target.closest('.camera')) toggleMenu(false);
+  if (!e.target.closest('aside,#lab-btn')) toggleLab(false);
 });
-
-const labPanel = document.getElementById('lab-panel');
-const collapseBtn = document.getElementById('collapse-btn');
-document.getElementById('lab-header').addEventListener('click', () => {
-  labPanel.classList.toggle('collapsed');
-  collapseBtn.textContent = labPanel.classList.contains('collapsed') ? '▸' : '▾';
-});
-
-// Grabbing OrbitControls manually releases Cinema Director so user always has instant manual control
-controls.addEventListener('start', () => {
-  camTransition = null;
-  if (activeCamMode === 'director') {
-    activeCamMode = 'manual';
-    document.querySelectorAll('.cam-btn').forEach((b) => b.classList.remove('active'));
+window.addEventListener('keydown',e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  const key = e.key.toLowerCase();
+  if (key === 'h') toggleClean();
+  if (key === 'm') $('sound-btn').click();
+  if (key === 's') $('speed').click();
+  if (key === 'l') $('lab-btn').click();
+  if (key === 'c') setMode(camButtons[(camButtons.findIndex(b => b.dataset.cam === mode)+1)%camButtons.length].dataset.cam);
+  if (key === 'escape') {
+    toggleMenu(false);
+    toggleLab(false);
+    document.body.classList.remove('clean-cinema');
   }
+  if (key === ' ') { e.preventDefault(); togglePause(); }
+  if (/^[1-6]$/.test(key)) moves[Number(key)-1].click();
 });
-
+controls.addEventListener('start',() => setMode('manual'));
 updateSpecsHUD('authentic');
 
 // ---- 6. LIVE HUD TELEMETRY UPDATER ----
@@ -519,27 +485,6 @@ function updateTelemetryHUD() {
   document.getElementById('cnt-confused').textContent = c.confused;
   document.getElementById('cnt-filming').textContent = c.filming;
   document.getElementById('cnt-cheering').textContent = c.cheering;
-
-  const headlineBox = document.getElementById('crowd-headline');
-  const headlineText = document.getElementById('headline-text');
-  headlineBox.className = 'crowd-headline';
-
-  if (c.panic >= c.confused && c.panic >= c.filming && c.panic >= c.cheering) {
-    if (city.damageStats.windowsBroken > 0 || city.damageStats.carsCrushed > 0) {
-      headlineText.textContent = 'GENUINE PANIC: Heavy impacts shattering glass & crushing cars — crowd evacuating!';
-    } else {
-      headlineText.textContent = 'INITIAL PANIC: 420 pedestrians fleeing two 80-foot titans clashing in Midtown!';
-    }
-  } else if (c.cheering >= c.filming && c.cheering >= c.confused) {
-    headlineBox.classList.add('state-cheering');
-    headlineText.textContent = 'CHEERING & LAUGHING: Zero structural damage — downtown realizes they\'re harmless polyfoam titans!';
-  } else if (c.filming >= c.confused) {
-    headlineBox.classList.add('state-filming');
-    headlineText.textContent = 'PHONES OUT 📱: Pedestrians rushing back toward the curb to film the 80ft plush wrestling match!';
-  } else {
-    headlineBox.classList.add('state-confused');
-    headlineText.textContent = 'STUNNED CONFUSION: Skyscraper glass survived a direct 80ft slam with only a fleece smudge?!';
-  }
 
   const dmg = city.damageStats;
   const setDmg = (rowId, valId, val, dangerThreshold = 1, fmt = (v) => String(v)) => {
@@ -559,97 +504,55 @@ function updateTelemetryHUD() {
 
 // ---- 7. MAIN CINEMA ANIMATION LOOP ----
 const clock = new THREE.Clock();
-let elapsed = 0;
-const liveFocus = new THREE.Vector3();
-
+const step = 1/90;
+let accumulator = 0;
+let realTime = 0;
 function animate() {
   requestAnimationFrame(animate);
-  const rawDt = Math.min(0.05, clock.getDelta());
-
-  // Subtle blockbuster bullet-time micro-slow-mo on massive impacts!
-  let timeScale = 1.0;
-  if (slowMoTimer > 0) {
-    slowMoTimer = Math.max(0, slowMoTimer - rawDt);
-    timeScale = 0.42;
+  const raw = Math.min(0.1,clock.getDelta());
+  const dt = paused ? 0 : raw;
+  realTime += dt;
+  const scale = 1 - 0.82 * THREE.MathUtils.smoothstep(hitTime,0,0.23);
+  hitTime = Math.max(0,hitTime - dt);
+  accumulator += dt * scale * rate;
+  let simulated = 0;
+  while (accumulator >= step) {
+    elapsed += step;
+    simulated += step;
+    battle.update(step,elapsed);
+    city.update(step,elapsed);
+    atmosphere.update(step);
+    accumulator -= step;
   }
-  const dt = rawDt * timeScale;
-  elapsed += dt;
-  crowdQuoteCooldown = Math.max(0, crowdQuoteCooldown - rawDt);
-
-  // Smoothly track the focal point of the fight (especially mid-air throws!)
-  battle.getActionFocusPoint(liveFocus);
-  smoothedFocus.lerp(liveFocus, Math.min(1, rawDt * 4.2));
-
-  if (camTransition) {
-    camTransition.t = Math.min(1, camTransition.t + rawDt * 1.4);
-    const ease = 1 - Math.pow(1 - camTransition.t, 3);
-    camera.position.lerpVectors(camTransition.startPos, camTransition.endPos, ease);
-    controls.target.lerpVectors(camTransition.startTarget, camTransition.endTarget, ease);
-    camera.fov = THREE.MathUtils.lerp(camTransition.startFov, camTransition.endFov, ease);
-    camera.updateProjectionMatrix();
-    if (camTransition.t >= 1) camTransition = null;
-  } else if (activeCamMode === 'director') {
-    const shot = DIRECTOR_SHOTS[directorShotIdx];
-    directorShotTimer += rawDt;
-
-    // Smooth cinematic dolly glide + delicate documentary handheld micro-sway
-    camera.position.addScaledVector(shot.dollyVel, rawDt);
-    const swayX = Math.sin(elapsed * 1.45) * 0.08;
-    const swayY = Math.cos(elapsed * 1.1) * 0.06;
-    controls.target.set(smoothedFocus.x + swayX, smoothedFocus.y + swayY, smoothedFocus.z);
-
-    if (directorShotTimer >= shot.duration) {
-      applyDirectorShot(directorShotIdx + 1);
-    }
-  }
-
+  if (simulated) crowd.update(simulated,elapsed,battle.puppets);
+  frameAction(simulated);
   controls.update();
-
-  // Gentle golden-hour dust mote drift
-  if (ambientDust.visible) {
-    ambientDust.rotation.y += dt * 0.015;
+  if (mode === 'manual' && camera.position.y < 1.1) {
+    camera.position.y = 1.1;
+    camera.lookAt(controls.target);
   }
-
-  // Impact camera micro-shake (temporarily applied during render so OrbitControls never drifts)
-  const shakeOffset = new THREE.Vector3();
-  if (cameraShake > 0.005) {
-    cameraShake *= Math.exp(-8.5 * rawDt);
-    shakeOffset.set(
-      (Math.random() - 0.5) * cameraShake * 0.9,
-      (Math.random() - 0.5) * cameraShake * 0.9,
-      (Math.random() - 0.5) * cameraShake * 0.6
-    );
-    camera.position.add(shakeOffset);
-  }
-
-  battle.update(dt, elapsed);
-  city.update(dt, elapsed);
-  crowd.update(dt, elapsed, battle.puppets);
-  updateCallouts(rawDt);
-
-  hudAccum += rawDt;
-  if (hudAccum >= 0.16) {
-    hudAccum = 0;
+  ambientDust.rotation.y += simulated*0.015;
+  shake *= Math.exp(-6.2*dt);
+  offset.set(Math.sin(realTime*68),Math.cos(realTime*55),Math.sin(realTime*43)).multiplyScalar(shake);
+  camera.position.add(offset);
+  camera.updateMatrixWorld();
+  updateCallouts(simulated);
+  hudAccum += dt;
+  if (hudAccum > 0.18 && !$('lab-panel').hidden) {
     updateTelemetryHUD();
+    hudAccum = 0;
   }
-
-  if (composer) {
-    composer.render();
-  } else {
-    renderer.render(scene, camera);
-  }
-
-  if (shakeOffset.lengthSq() > 0) {
-    camera.position.sub(shakeOffset);
-  }
+  if (composer) composer.render();
+  else renderer.render(scene,camera);
+  camera.position.sub(offset);
 }
-
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
+  shotTime = 0;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  if (composer) composer.setSize(window.innerWidth, window.innerHeight);
-  if (bloomPass) bloomPass.resolution.set(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(pixelRatio());
+  renderer.setSize(window.innerWidth,window.innerHeight);
+  composer?.setPixelRatio(pixelRatio());
+  composer?.setSize(window.innerWidth,window.innerHeight);
 });
-
 animate();

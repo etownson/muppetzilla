@@ -1,20 +1,33 @@
-# Muppetzilla
+# Muppetzilla — Midtown Clash
 
-An interactive 3D browser scene built with Three.js where two **80-foot (24.38 m)** Muppet-style puppets fight and rampage through a busy downtown intersection — with real reticulated polyurethane foam, Antron fleece, and poly-fil contact mechanics determining actual urban damage and driving the reactions of 420 pedestrians.
+Barnaby and Growlda are two 80-foot puppets fighting in a Midtown intersection at dusk. The simulation runs continuously. Pick the next move, take over the camera, or compare the same stunt with different materials.
 
-## Run Locally
+## Run locally
 
-No build step or dependencies required:
+From the project root, run `python3 -m http.server 8080 --bind 127.0.0.1` and open [the simulation](http://127.0.0.1:8080/). Use a WebGL 2 browser with network access for the pinned Three.js modules from jsDelivr. No build step is needed.
 
-```bash
-python3 -m http.server 8080
-```
+## Controls
 
-Then open [http://localhost:8080](http://localhost:8080) in your browser.
+| Input | Action |
+| --- | --- |
+| 1–6 | Hurl, tackle, body slam, uppercut, dropkick, stomp |
+| M | Toggle sound. Starts muted. |
+| Space | Pause or resume |
+| S | Cycle through 1×, 0.5×, 0.25× and 1.5× |
+| C | Cycle through director, street, rooftop and helicopter cameras |
+| Drag, scroll or pinch | Orbit or zoom. Choose Director to resume automatic framing. |
+| H | Hide or restore controls |
+| L | Open the physics lab for materials, damage, crowd reactions and optional impact labels |
+| Escape | Close menus and restore controls |
 
-## Highlights
+Moves selected in midair wait for recovery. The last selection wins. Changing materials clears accumulated damage and requests a tower throw.
 
-- **Authentic Muppet Physics (`src/physics/muppetPhysics.js`)**: Models 80-foot hollow open-cell polyfoam + Antron fleece + poly-fil puppets (~5.3 metric tons, ~10.2 kg/m³, 9.5 kPa foam buckling plateau) against real concrete, glass, car roof, and steel pole yield thresholds.
-- **Material Profile Lab**: Compare **Authentic Muppet Foam** against **Rain-Soaked Sponge Foam** (~32.8 tons) and **Solid Kaiju Flesh** (~546 tons) to see the physics engine dynamically change structural damage and crowd behavior.
-- **Emergent Crowd Psychology (`src/crowd/crowdSystem.js`)**: 420 articulated instanced pedestrians react dynamically to observed physics outcomes, shifting from **Fleeing** → **Confused** → **Filming** → **Cheering**.
-- **Procedural PBR City & Web Audio**: Procedural skyscraper/storefront/asphalt/Antron-fleece textures, live spring-suspension vehicles with car alarms, bendable streetlamps, lint fallout, and procedural Web Audio sound effects.
+## How it works
+
+The fights mix choreographed windups and releases with a 90 Hz simulation of gravity, drag, rotation, rebound and damped springs. Two-bone inverse kinematics keeps the supporting sneaker fixed in world space and guides punches toward the moving face or tower corner. A punch triggers when the target point enters the posed palm. Landings use simplified shapes around the articulated body and shoes. The lab uses approximate contact areas, masses and failure thresholds for entertainment. Its readings are illustrative.
+
+The stage uses procedural surfaces, individual fleece fibers, planar reflections, lit interiors and 420 instanced pedestrians. A Web Audio score, stereo impacts, alarms and echoes are generated locally.
+
+## Checks
+
+Open [the browser smoke test](http://127.0.0.1:8080/tests/smoke.html) to simulate 42 actions across three profiles, including the automatic tower punch. The test checks impact events, punch contact on both surfaces, planted shoe drift, recovery and finite positions. A 34-second offline stereo render checks peak levels through overlapping landings and compares the stomp with the preceding music. The test ends with `PASS` on success.

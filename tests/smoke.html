@@ -1,0 +1,141 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Midtown simulation checks</title>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}
+</script>
+<h1>Simulation checks</h1>
+<pre id="out"></pre>
+<script type="module">
+import * as THREE from 'three';
+import { CityEnvironment } from '../src/scene/city.js';
+import { MuppetBattleDirector } from '../src/scene/muppets.js';
+import { SoundEngine } from '../src/audio/soundEngine.js';
+import { MATERIAL_PROFILES } from '../src/physics/muppetPhysics.js';
+
+const report = text => document.getElementById('out').textContent += text+'\n';
+function check(ok, text) {
+  if (!ok) {
+    report('FAIL ' + text);
+    throw new Error(text);
+  }
+}
+
+const scene = new THREE.Scene();
+const city = new CityEnvironment(scene);
+const events = [];
+let maxGap = 0, slip = 0;
+const planted = new Map();
+const battle = new MuppetBattleDirector(scene,city,event => {
+  events.push(event);
+  if (event.result?.bodyPart !== 'fist') return;
+  const { puppet, worldPos } = event;
+  const { sign, victim } = battle.currentAction;
+  const side = event.eventTag === 'UPPERCUT_LAUNCH' ? -sign : sign;
+  const palm = side > 0 ? puppet.rightPalm : puppet.leftPalm;
+  const distance = palm.getWorldPosition(new THREE.Vector3()).distanceTo(worldPos);
+  check(palm.worldToLocal(worldPos.clone()).length() <= palm.geometry.parameters.radius, 'missed '+event.eventTag);
+  if (event.eventTag === 'TOWER_PUNCH') {
+    check(worldPos.distanceTo(new THREE.Vector3(-sign*22.5,17,-22.5)) < 0.001, 'missed corner');
+  } else {
+    const face = event.eventTag === 'JAB' ? victim.snout : victim.jawOuter;
+    check(Math.abs(face.worldToLocal(worldPos.clone()).length()-face.geometry.parameters.radius)<0.001, 'missed face');
+  }
+  maxGap = Math.max(maxGap, distance);
+
+});
+
+function checkFeet(p) {
+  let supports = 0;
+  for (const shoe of p.shoeParts) {
+    const geometry = shoe.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const sole = shoe.localToWorld(new THREE.Vector3(0,geometry.boundingBox.min.y,0));
+    if (!p.footwork.active || sole.y > 0.00001) {
+      planted.delete(shoe);
+      continue;
+    }
+    check(Math.abs(sole.y)<0.00001,'shoe below street '+sole.y);
+    const toe = shoe.localToWorld(new THREE.Vector3(0,geometry.boundingBox.min.y,2));
+    check(Math.abs(toe.y)<0.00001,'shoe tilted');
+    if (planted.has(shoe)) slip = Math.max(slip, planted.get(shoe).distanceTo(toe));
+    else planted.set(shoe,toe);
+    supports++;
+  }
+  check((p.physicsMode !== 'grounded' && !p.footwork.active) || supports>0,'no supporting shoe');
+  check(slip<0.001, 'sliding foot '+slip);
+}
+const targets = {
+  MEGA_UPPERCUT:'UPPERCUT_LAUNCH', OVERHEAD_HURL:'WALL_SLAM',
+  SUPLEX_BODY_SLAM:'BODY_LANDING', SPEAR_TACKLE:'TACKLE_HIT',
+  TAXI_STOMP:'TAXI_STOMP', FLYING_DROPKICK:'DROPKICK_HIT', BUILDING_HAYMAKER:'TOWER_PUNCH'
+};
+let tick = 0;
+for (const profile of Object.keys(MATERIAL_PROFILES)) {
+  city.resetDamage();
+  battle.setMaterialProfile(profile);
+  for (let i=0; i<14; i++) {
+    const act = battle.currentAction;
+    const start = tick;
+    const first = events.length;
+    while (battle.currentAction === act) {
+      tick++;
+      battle.update(1/90,tick/90);
+      battle.puppets.forEach(checkFeet);
+      city.update(1/90,tick/90);
+      check(tick-start<1350,profile+' stalled in '+act.type);
+      check(battle.puppets.every(p=>Number.isFinite(p.comY+p.root.position.length())), 'nonfinite pose');
+    }
+    const tags = events.slice(first).map(e=>e.eventTag);
+    if (act.type === 'MEGA_UPPERCUT') {
+      check(tags.filter(t => t==='JAB' || t==='UPPERCUT_LAUNCH').join(',')==='JAB,UPPERCUT_LAUNCH',
+        profile+' missing or repeated punch '+tags.join(','));
+    }
+    check(tags.includes(targets[act.type]),profile+' '+act.type+' '+tags.join(','));
+  }
+  report(profile+' passed 14 actions, '+city.damageStats.windowsBroken+' windows broken');
+}
+report('Max fist centre to contact '+maxGap.toFixed(3)+' m, planted slip '+slip.toFixed(6)+' m');
+const audio = new SoundEngine();
+// Exercise the entire score, including the busy passage and a double landing.
+const duration = 34;
+const ctx = new OfflineAudioContext(2,48000*duration,48000);
+audio.init(ctx);
+audio.enabled = true;
+audio.master.gain.value = 0.72;
+audio.score(duration);
+const cues = [
+  [1,'JAB'], [2,'UPPERCUT_LAUNCH'], [5,'BODY_LANDING'], [10,'GRAPPLE_LIFT'],
+  [11.3,'LAUNCH_WHOOSH'], [12.4,'WALL_SLAM'], [14,'BODY_LANDING'],
+  [20,'DROPKICK_HIT'], [21,'BODY_LANDING'], [21.15,'BODY_LANDING'],
+  [25,'TAXI_STOMP'], [28,'WALL_SLAM','denseKaiju'], [30,'BODY_LANDING','denseKaiju']
+];
+const schedule = cues.map(([at,tag,profile],i) => ctx.suspend(at).then(() => {
+  const pan = i%2 ? -0.58 : 0.58;
+  const event = events.find(e=>e.eventTag===tag && (!profile || e.result?.profileKey===profile));
+  check(event,'missing sound cue '+tag);
+  if (event.result) audio.playImpact(event.result,pan,tag);
+  else audio.playLaunchWhoosh(tag==='LAUNCH_WHOOSH',pan);
+  return ctx.resume();
+}));
+const [render] = await Promise.all([ctx.startRendering(),...schedule]);
+for (let channel=0;channel<2;channel++) {
+  const data = render.getChannelData(channel);
+  const peak = data.reduce((max,x)=>Math.max(max,Math.abs(x)),0);
+  const rms = Math.sqrt(data.reduce((sum,x)=>sum + x*x,0)/data.length);
+  report('Channel '+channel+' peak '+peak.toFixed(3)+' RMS '+rms.toFixed(3));
+  check(peak<0.96 && rms>0.005, 'silent or clipping audio');
+  function level(at,seconds) {
+    const segment = data.subarray(at*ctx.sampleRate,(at+seconds)*ctx.sampleRate);
+    return Math.sqrt(segment.reduce((sum,x)=>sum+x*x,0)/segment.length);
+  }
+  const score = level(23.5,1.5);
+  const slam = level(25,0.35);
+  report('Stomp over preceding score '+(20*Math.log10(slam/score)).toFixed(1)+' dB');
+  check(score>0.004 && slam>score*2, 'score balance');
+}
+report('PASS');
+</script>

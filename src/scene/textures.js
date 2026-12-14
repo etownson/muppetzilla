@@ -56,9 +56,9 @@ export function createGlassTowerTextures(tintHex = '#3a566e', mullionHex = '#1f2
       const grad = ctx.createLinearGradient(x, y, x, y + ph);
       if (rand > 0.76) {
         // Warm lit office interior visible behind reflective glass
-        grad.addColorStop(0, '#5a6d7b');
-        grad.addColorStop(0.55, '#8e8a73');
-        grad.addColorStop(1, '#4c5761');
+        grad.addColorStop(0, '#d18560');
+        grad.addColorStop(0.55, '#ffcc82');
+        grad.addColorStop(1, '#54353a');
       } else if (rand > 0.42) {
         // Sky-reflecting tinted glass
         grad.addColorStop(0, tintHex);
@@ -159,9 +159,9 @@ export function createMasonryBuildingTextures(baseHex = '#9c7862', trimHex = '#c
       // Glass interior
       const rand = Math.abs(Math.sin(r * 23.1 + c * 91.7));
       const grad = ctx.createLinearGradient(wx, wy, wx, wy + wh);
-      if (rand > 0.72) {
-        grad.addColorStop(0, '#505b66');
-        grad.addColorStop(1, '#8c7e5d');
+      if (rand > 0.92) {
+        grad.addColorStop(0, '#ffca84');
+        grad.addColorStop(1, '#98634a');
       } else {
         grad.addColorStop(0, '#304354');
         grad.addColorStop(1, '#1e2b36');
@@ -170,7 +170,7 @@ export function createMasonryBuildingTextures(baseHex = '#9c7862', trimHex = '#c
       ctx.fillRect(wx + 3, wy + 3, ww - 6, wh - 6);
 
       // Sash muntins
-      ctx.fillStyle = '#d4cdc0';
+      ctx.fillStyle = '#464855';
       ctx.fillRect(wx + 2, wy + wh * 0.5, ww - 4, 3);
       ctx.fillRect(wx + ww * 0.5 - 1, wy + 2, 2, wh - 4);
 
@@ -473,46 +473,38 @@ export function createDaySkyTexture() {
   const canvas = createCanvas(w, h);
   const ctx = canvas.getContext('2d');
 
-  // Rich cinematic late-afternoon sky gradient (deep cobalt zenith -> warm amber horizon)
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, '#133769'); // Deep cinema zenith blue
-  grad.addColorStop(0.26, '#366ea8');
-  grad.addColorStop(0.43, '#8fb4d4');
-  grad.addColorStop(0.49, '#f2cfa8'); // Golden-hour metropolitan horizon glow
-  grad.addColorStop(0.52, '#d6b394');
-  grad.addColorStop(0.56, '#6e7680'); // Distant skyline haze
-  grad.addColorStop(1.0, '#2e333a'); // Warm-shaded asphalt bounce
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-
-  // Warm rim-lit cumulus clouds drifting across upper sky
-  for (let i = 0; i < 46; i++) {
-    const cx = (i * 119 + 35) % w;
-    const cy = 62 + ((i * 53) % 160);
-    const rx = 42 + (i % 5) * 26;
-    const ry = 12 + (i % 4) * 7;
-    const cg = ctx.createRadialGradient(cx, cy - ry * 0.25, 4, cx, cy, rx);
-    cg.addColorStop(0, 'rgba(255, 244, 224, 0.78)');
-    cg.addColorStop(0.5, 'rgba(244, 220, 198, 0.36)');
-    cg.addColorStop(1, 'rgba(244, 220, 198, 0.0)');
-    ctx.fillStyle = cg;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
+  const grad = ctx.createLinearGradient(0,0,0,h);
+  for (const [at,color] of [[0,'#101d44'],[0.25,'#204279'],[0.36,'#686493'],
+      [0.41,'#df7777'],[0.46,'#ffb268'],[0.5,'#ffdeab'],[0.56,'#6c4954'],[1,'#161925']]) {
+    grad.addColorStop(at,color);
   }
-
-  // Dramatic low-angle golden sun disc glow
-  const sx = w * 0.20;
-  const sy = h * 0.34;
-  const sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, 130);
-  sg.addColorStop(0, 'rgba(255, 252, 236, 1.0)');
-  sg.addColorStop(0.16, 'rgba(255, 228, 172, 0.85)');
-  sg.addColorStop(0.48, 'rgba(255, 192, 128, 0.28)');
-  sg.addColorStop(1, 'rgba(255, 192, 128, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0,0,w,h);
+  // Layer multiple scales of soft, wind-sheared noise over the dusk sky.
+  const noise = createCanvas(256,256);
+  const nc = noise.getContext('2d');
+  for (let i=0;i<6;i++) {
+    const size = 8 << i;
+    const field = nc.createImageData(size,size);
+    for (let j=0;j<field.data.length;j+=4) {
+      const a = Math.random();
+      field.data.set(a > 0.53 ? [34,37,75,170*a] : [255,189,139,110*a],j);
+    }
+    nc.putImageData(field,0,0);
+    ctx.globalAlpha = 0.56 - 0.08*i;
+    ctx.drawImage(noise,0,0,size,size,0,0,w,245);
+  }
+  ctx.globalAlpha = 1;
+  const sx = w * 0.247;
+  const sy = h * 0.403;
+  const sg = ctx.createRadialGradient(sx,sy,1,sx,sy,95);
+  sg.addColorStop(0,'#fffbe9');
+  sg.addColorStop(0.065,'#fffad5');
+  sg.addColorStop(0.075,'#ffe89bdd');
+  sg.addColorStop(0.34,'#ffab5188');
+  sg.addColorStop(1,'#ff734500');
   ctx.fillStyle = sg;
-  ctx.beginPath();
-  ctx.arc(sx, sy, 130, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.fillRect(sx-95,sy-95,190,190);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

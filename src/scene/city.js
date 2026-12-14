@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { wetStreet, facadeDetails } from './atmosphere.js';
 import {
   createGlassTowerTextures,
   createMasonryBuildingTextures,
@@ -27,7 +29,7 @@ export class CityEnvironment {
     this.props = [];
     this.trees = [];
     this.smudgeDecals = [];
-    this.alarmRings = [];
+
 
     // Dynamic physics particles (lint tufts, blown papers, glass/concrete shards)
     this.particles = [];
@@ -72,6 +74,7 @@ export class CityEnvironment {
     road.rotation.x = -Math.PI / 2;
     road.receiveShadow = true;
     this.group.add(road);
+    this.wetness = wetStreet(this.group);
 
     // Outer ground extension
     const outerMat = new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.92 });
@@ -177,7 +180,7 @@ export class CityEnvironment {
       let sideMat;
       if (s.style === 'glass') {
         const tex = createGlassTowerTextures(s.tint, s.mullion);
-        tex.map.repeat.set(Math.max(1, Math.round(s.w / 14)), Math.max(2, Math.round(s.h / 24)));
+        tex.map.repeat.set(Math.max(1, Math.round(s.w / 14)), Math.max(1, Math.round(s.h / 52)));
         tex.roughnessMap.repeat.copy(tex.map.repeat);
         sideMat = new THREE.MeshStandardMaterial({
           map: tex.map,
@@ -188,7 +191,7 @@ export class CityEnvironment {
         });
       } else {
         const tex = createMasonryBuildingTextures(s.base, s.trim);
-        tex.map.repeat.set(Math.max(1, Math.round(s.w / 16)), Math.max(2, Math.round(s.h / 26)));
+        tex.map.repeat.set(Math.max(1, Math.round(s.w / 16)), Math.max(1, Math.round(s.h / 39)));
         tex.roughnessMap.repeat.copy(tex.map.repeat);
         sideMat = new THREE.MeshStandardMaterial({
           map: tex.map,
@@ -198,6 +201,15 @@ export class CityEnvironment {
         });
       }
 
+      // Lit interiors stay warm on shaded facades.
+      sideMat.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+          #include <emissivemap_fragment>
+          float lit = smoothstep(0.22,0.48,diffuseColor.r - diffuseColor.b);
+          totalEmissiveRadiance += lit * diffuseColor.rgb * 1.9;
+        `);
+      };
+      facadeDetails(bGroup,s);
       // Main shaft
       const shaftH = s.h - 4.8;
       const shaft = new THREE.Mesh(
@@ -212,7 +224,7 @@ export class CityEnvironment {
       // Ground-floor retail storefront base (4.8m tall)
       const shopTex = createStorefrontTexture(s.shop || 'DOWNTOWN RETAIL', s.shopAccent || '#384e66');
       const shopMat = new THREE.MeshStandardMaterial({
-        map: shopTex,
+        map: shopTex, emissiveMap: shopTex, emissive: 0xffcfaa, emissiveIntensity: 1.2,
         roughness: 0.42,
         metalness: 0.2,
       });
@@ -300,23 +312,20 @@ export class CityEnvironment {
   }
 
   _buildDistantSkyline() {
-    // Distant city backdrop towers beyond ±70m for realistic urban horizon density
-    const fogTowerMat = new THREE.MeshStandardMaterial({ color: 0x62707d, roughness: 0.75, metalness: 0.25 });
-    const fogTowerMat2 = new THREE.MeshStandardMaterial({ color: 0x747b82, roughness: 0.82, metalness: 0.15 });
-    for (let i = 0; i < 44; i++) {
-      const angle = (i / 44) * Math.PI * 2 + (i % 3) * 0.04;
-      const dist = 92 + (i % 4) * 24;
+    const facades = [createGlassTowerTextures('#274361').map,createMasonryBuildingTextures('#624e50').map];
+    const towers = facades.map(map => {
+      map.repeat.set(1,2);
+      return new THREE.MeshStandardMaterial({map,emissiveMap:map,emissive:0xffd49a,emissiveIntensity:0.36});
+    });
+    for (let i = 0; i < 76; i++) {
+      const angle = (i / 76) * Math.PI * 2;
+      const dist = 94 + (i % 4) * 28;
       const x = Math.cos(angle) * dist;
       const z = Math.sin(angle) * dist;
-      // Keep main avenue corridors slightly open down the center for sightlines
-      if (Math.abs(x) < 15 || Math.abs(z) < 15) continue;
-      const w = 14 + (i % 5) * 3.5;
-      const d = 14 + ((i * 3) % 5) * 3.5;
-      const h = 38 + ((i * 19) % 72);
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, d),
-        i % 2 === 0 ? fogTowerMat : fogTowerMat2
-      );
+      const w = 15 + (i % 5) * 3.5;
+      const d = 15 + ((i * 3) % 5) * 3.5;
+      const h = Math.min(Math.abs(x),Math.abs(z)) < 18 ? 17 + i % 15 : 28 + ((i * 19) % 68);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), towers[i%2]);
       mesh.position.set(x, h / 2, z);
       this.group.add(mesh);
     }
@@ -324,7 +333,7 @@ export class CityEnvironment {
 
   _buildStreetFurniture() {
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a2f35, roughness: 0.45, metalness: 0.72 });
-    const lampGlowMat = new THREE.MeshStandardMaterial({ color: 0xfff3d1, emissive: 0xffe4a0, emissiveIntensity: 0.5 });
+    const lampGlowMat = new THREE.MeshStandardMaterial({ color: 0xfff3d1, emissive: 0xffe4a0, emissiveIntensity: 5 });
 
     // 8 streetlamps + 4 traffic light poles at intersection corners
     const poleConfigs = [
@@ -371,7 +380,7 @@ export class CityEnvironment {
         for (let l = 0; l < 3; l++) {
           const lens = new THREE.Mesh(
             new THREE.CircleGeometry(0.11, 10),
-            new THREE.MeshBasicMaterial({ color: colors[l], side: THREE.DoubleSide })
+            new THREE.MeshBasicMaterial({ color: new THREE.Color(colors[l]).multiplyScalar(l === 0 ? 6 : 0.08), side: THREE.DoubleSide })
           );
           lens.position.set(cfg.x < 0 ? 3.5 : -3.5, postH - 0.68 - l * 0.32, cfg.z < 0 ? 0.21 : -0.21);
           pivot.add(lens);
@@ -553,8 +562,8 @@ export class CityEnvironment {
     wheelGeo.rotateZ(Math.PI / 2);
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1a1c1e, roughness: 0.85 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x1b2b38, roughness: 0.14, metalness: 0.75 });
-    const headMat = new THREE.MeshBasicMaterial({ color: 0xfff8d6 });
-    const tailMat = new THREE.MeshBasicMaterial({ color: 0xe82525 });
+    const headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(5,4.6,3.4) });
+    const tailMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4,0.04,0.01) });
 
     for (const v of vehicleSpecs) {
       const root = new THREE.Group();
@@ -597,7 +606,7 @@ export class CityEnvironment {
       } else {
         // Lower chassis
         const lowerH = v.type === 'van' ? 1.15 : 0.72;
-        const lower = new THREE.Mesh(new THREE.BoxGeometry(w, lowerH, l), paintMat);
+        const lower = new THREE.Mesh(new RoundedBoxGeometry(w, lowerH, l, 2, 0.21), paintMat);
         lower.position.y = 0.38 + lowerH / 2;
         lower.castShadow = true;
         lower.receiveShadow = true;
@@ -606,15 +615,27 @@ export class CityEnvironment {
         // Cabin greenhouse
         const cabL = v.type === 'van' ? l * 0.78 : (v.type === 'suv' ? l * 0.64 : l * 0.52);
         const cabH = v.type === 'van' ? 0.92 : 0.62;
-        const cabin = new THREE.Mesh(new THREE.BoxGeometry(w - 0.22, cabH, cabL), paintMat);
+        const cabin = new THREE.Mesh(new RoundedBoxGeometry(w - 0.22, cabH, cabL, 2, 0.19), paintMat);
         cabin.position.set(0, 0.38 + lowerH + cabH / 2 - 0.04, v.type === 'van' ? -0.35 : -0.15);
         cabin.castShadow = true;
         bodyGroup.add(cabin);
 
         // Windshield & side windows
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(w - 0.16, cabH - 0.14, cabL - 0.12), glassMat);
+        const glass = new THREE.Mesh(new RoundedBoxGeometry(w - 0.16, cabH - 0.14, cabL + 0.06,2,0.12), glassMat);
         glass.position.copy(cabin.position);
+        for (const mesh of [glass,cabin]) {
+          const attr = mesh.geometry.attributes.position;
+          for (let i=0;i<attr.count;i++) {
+            const top = Math.max(0,attr.getY(i)/cabH + 0.5);
+            attr.setZ(i,attr.getZ(i)*(1-top*0.29));
+            attr.setX(i,attr.getX(i)*(1-top*0.12));
+          }
+          mesh.geometry.computeVertexNormals();
+        }
         bodyGroup.add(glass);
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(w-0.23,cabH-0.1,0.11),paintMat);
+        pillar.position.copy(cabin.position);
+        bodyGroup.add(pillar);
 
         // NYC Taxi roof medallion light
         if (v.type === 'taxi') {
@@ -684,9 +705,23 @@ export class CityEnvironment {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const streak = document.createElement('canvas');
+    streak.width = streak.height = 64;
+    const ctx = streak.getContext('2d');
+    const line = ctx.createLinearGradient(0,0,0,64);
+    line.addColorStop(0,'#ffffff00');
+    line.addColorStop(0.72,'#ffffff');
+    line.addColorStop(1,'#ffffff00');
+    ctx.strokeStyle = line;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(29,0);
+    ctx.lineTo(35,64);
+    ctx.stroke();
     const mat = new THREE.PointsMaterial({
+      map: new THREE.CanvasTexture(streak),
       color: 0xc2d8ee,
-      size: 0.24,
+      size: 1.24,
       transparent: true,
       opacity: 0.55,
       depthWrite: false,
@@ -698,6 +733,7 @@ export class CityEnvironment {
 
   setRaining(active) {
     this.rainPoints.visible = active;
+    this.wetness.value = active ? 0.53 : 0.28;
   }
 
   /**
@@ -762,7 +798,7 @@ export class CityEnvironment {
           this.damageStats.carAlarmsTriggered++;
         }
         car.alarmTimer = 7.5;
-        this._spawnAlarmRing(new THREE.Vector3(car.x, car.height + 0.8, car.z));
+
 
         if (outcomeCode === 'CAR_CRUSHED' && !car.crushed) {
           car.crushed = true;
@@ -891,6 +927,10 @@ export class CityEnvironment {
       decal.position.set(THREE.MathUtils.clamp(worldPos.x, building.x - building.halfW + 2, building.x + building.halfW - 2), y, building.z + sign * (building.halfD + 0.14));
       decal.rotation.y = sign > 0 ? 0 : Math.PI;
     }
+    this._placeDecal(decal);
+  }
+
+  _placeDecal(decal) {
     this.group.add(decal);
     this.smudgeDecals.push(decal);
     if (this.smudgeDecals.length > 36) {
@@ -917,24 +957,7 @@ export class CityEnvironment {
       patch.position.set(THREE.MathUtils.clamp(worldPos.x, building.x - building.halfW + 2, building.x + building.halfW - 2), y, building.z + sign * (building.halfD + 0.16));
       patch.rotation.y = sign > 0 ? 0 : Math.PI;
     }
-    this.group.add(patch);
-    this.smudgeDecals.push(patch);
-  }
-
-  _spawnAlarmRing(pos) {
-    const ringGeo = new THREE.RingGeometry(0.4, 0.72, 24);
-    ringGeo.rotateX(-Math.PI / 2);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xffc42e,
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.position.copy(pos);
-    this.group.add(ring);
-    this.alarmRings.push({ mesh: ring, age: 0, maxAge: 1.1 });
+    this._placeDecal(patch);
   }
 
   spawnLintBurst(pos, colorHex, count = 18) {
@@ -948,7 +971,7 @@ export class CityEnvironment {
         depthWrite: false,
       });
       const mesh = new THREE.Mesh(this.lintGeo, mat);
-      const scale = 0.6 + Math.random() * 1.4;
+      const scale = 0.2 + Math.random() * 0.73;
       mesh.scale.setScalar(scale);
       mesh.position.copy(pos).add(new THREE.Vector3(
         (Math.random() - 0.5) * 3.0,
@@ -957,17 +980,18 @@ export class CityEnvironment {
       ));
       this.group.add(mesh);
 
+      mesh.layers.set(1);
       this.particles.push({
         mesh,
         kind: 'lint',
         vel: new THREE.Vector3(
-          (Math.random() - 0.5) * 9,
+          (Math.random() - 0.5) * 23,
           2 + Math.random() * 6,
-          (Math.random() - 0.5) * 9
+          (Math.random() - 0.5) * 23
         ),
         age: 0,
-        maxAge: 5.5 + Math.random() * 4.5,
-        drag: 2.8, // Super floaty lint!
+        maxAge: 2.5 + Math.random() * 2.5,
+        drag: 0.9, // Super floaty lint!
         gravity: 1.6,
       });
     }
@@ -983,6 +1007,7 @@ export class CityEnvironment {
         pos.z + (Math.random() - 0.5) * 10
       );
       this.group.add(mesh);
+      mesh.layers.set(1);
       this.particles.push({
         mesh,
         kind: 'paper',
@@ -1016,6 +1041,7 @@ export class CityEnvironment {
         (Math.random() - 0.5) * 3.2
       ));
       this.group.add(mesh);
+      mesh.layers.set(1);
       this.particles.push({
         mesh,
         kind: 'debris',
@@ -1079,6 +1105,14 @@ export class CityEnvironment {
   resetDamage() {
     Object.keys(this.damageStats).forEach((k) => { this.damageStats[k] = 0; });
 
+    for (const {mesh} of this.particles) {
+      this.group.remove(mesh);
+      mesh.material.dispose();
+    }
+    this.particles.length = 0;
+    for (const b of this.buildings) {
+      b.shakeTime = b.shakeAmp = b.cracks = 0;
+    }
     for (const d of this.smudgeDecals) {
       this.group.remove(d);
       d.geometry.dispose();
@@ -1154,12 +1188,9 @@ export class CityEnvironment {
         const flashOn = Math.floor(time * 6) % 2 === 0;
         v.hlLeft.material.color.setHex(flashOn ? 0xffae00 : 0x443311);
         v.hlRight.material.color.setHex(flashOn ? 0xffae00 : 0x443311);
-        if (flashOn && Math.random() < dt * 2.2) {
-          this._spawnAlarmRing(new THREE.Vector3(v.x, v.height + 0.6, v.z));
-        }
       } else {
-        v.hlLeft.material.color.setHex(0xfff8d6);
-        v.hlRight.material.color.setHex(0xfff8d6);
+        v.hlLeft.material.color.setRGB(5,4.6,3.4);
+        v.hlRight.material.color.setRGB(5,4.6,3.4);
       }
     }
 
@@ -1207,27 +1238,17 @@ export class CityEnvironment {
       }
     }
 
-    // 6. Update alarm soundwave rings
-    for (let i = this.alarmRings.length - 1; i >= 0; i--) {
-      const r = this.alarmRings[i];
-      r.age += dt;
-      const t = r.age / r.maxAge;
-      if (t >= 1) {
-        this.group.remove(r.mesh);
-        r.mesh.geometry.dispose();
-        r.mesh.material.dispose();
-        this.alarmRings.splice(i, 1);
-      } else {
-        r.mesh.scale.setScalar(1 + t * 7.5);
-        r.mesh.material.opacity = (1 - t) * 0.7;
-      }
+    // Keep the newest bursts under sustained impacts.
+    const overflow = Math.max(0,this.particles.length - 200);
+    for (const {mesh} of this.particles.splice(0,overflow)) {
+      this.group.remove(mesh);
+      mesh.material.dispose();
     }
-
     // 7. Update lint, blown paper, and debris particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.age += dt;
-      if (p.age >= p.maxAge || this.particles.length > 260) {
+      if (p.age >= p.maxAge) {
         this.group.remove(p.mesh);
         p.mesh.material.dispose();
         this.particles.splice(i, 1);
