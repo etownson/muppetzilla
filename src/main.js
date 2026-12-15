@@ -190,6 +190,29 @@ function frameAction(dt) {
     trackingThrow = follow;
     shotTime = 0;
   }
+  // See across the carried body instead of looking straight at the soles.
+  if (mode === 'director' && act.type === 'SUPLEX_BODY_SLAM') {
+    const t = battle.actionTimer;
+    const { attacker, victim, sign } = act;
+    const drop = THREE.MathUtils.smoothstep(t,2.25,3.2);
+    const rise = THREE.MathUtils.smoothstep(t,0.65,1.6) - drop;
+    focus.lerpVectors(attacker.root.position,victim.root.position,0.5);
+    // The head extends well past the centre of mass on a back landing.
+    const reach = victim.getHeadWorldPos().x - victim.root.position.x;
+    focus.x += 0.48 * reach * drop;
+    focus.y = 13.5 + 3.1*rise - 1.4*drop;
+    const blend = shotTime === 0 ? 1 : 1 - Math.exp(-dt*8);
+    controls.target.lerp(focus,blend);
+    camera.position.lerp(new THREE.Vector3(sign*(17.5 - 4*drop),10 + 4*rise,36),blend);
+    const distance = camera.position.distanceTo(controls.target);
+    const gap = attacker.root.position.distanceTo(victim.root.position);
+    const span = Math.max(39 + 4*rise + 2*drop, (gap + 19 + 6*drop)/camera.aspect);
+    const fov = THREE.MathUtils.radToDeg(2 * Math.atan(span/(2*distance)));
+    camera.fov += (fov - camera.fov) * blend;
+    camera.updateProjectionMatrix();
+    shotTime += dt;
+    return;
+  }
   // Look down the open street past the punching shoulder, keeping the
   // corner and the point of contact clear of the other fighter.
   if (mode === 'director' && act.type === 'BUILDING_HAYMAKER') {

@@ -68,6 +68,25 @@ function checkFeet(p) {
   check((p.physicsMode !== 'grounded' && !p.footwork.active) || supports>0,'no supporting shoe');
   check(slip<0.001, 'sliding foot '+slip);
 }
+function checkSlam({attacker, victim, sign}) {
+  if (victim.physicsMode === 'grappled') {
+    for (const side of [-1,1]) {
+      const palm = side < 0 ? attacker.leftPalm : attacker.rightPalm;
+      const body = side === sign ? victim.chestCore : victim.pelvisMesh;
+      const local = body.worldToLocal(palm.getWorldPosition(new THREE.Vector3()));
+      const point = body.localToWorld(local.setLength(body.geometry.parameters.radius));
+      const gap = palm.worldToLocal(point).length() - palm.geometry.parameters.radius;
+      check(gap <= 0,'lost '+body.type+' grip during slam at '+battle.actionTimer.toFixed(2)+'s by '+gap);
+    }
+  }
+  if (victim.physicsMode === 'tumbled') {
+    const head = victim.getHeadWorldPos();
+    check(sign*(head.x-attacker.root.position.x)>10,'slam landed on thrower');
+    check(Math.abs(victim.tumbleX + Math.PI/2)<0.2,'slam missed back landing');
+    check(victim.groundBounceCount === 1,'double slam landing');
+  }
+}
+
 const targets = {
   MEGA_UPPERCUT:'UPPERCUT_LAUNCH', OVERHEAD_HURL:'WALL_SLAM',
   SUPLEX_BODY_SLAM:'BODY_LANDING', SPEAR_TACKLE:'TACKLE_HIT',
@@ -85,6 +104,7 @@ for (const profile of Object.keys(MATERIAL_PROFILES)) {
       tick++;
       battle.update(1/90,tick/90);
       battle.puppets.forEach(checkFeet);
+      if (act.type === 'SUPLEX_BODY_SLAM') checkSlam(act);
       city.update(1/90,tick/90);
       check(tick-start<1350,profile+' stalled in '+act.type);
       check(battle.puppets.every(p=>Number.isFinite(p.comY+p.root.position.length())), 'nonfinite pose');
@@ -93,6 +113,10 @@ for (const profile of Object.keys(MATERIAL_PROFILES)) {
     if (act.type === 'MEGA_UPPERCUT') {
       check(tags.filter(t => t==='JAB' || t==='UPPERCUT_LAUNCH').join(',')==='JAB,UPPERCUT_LAUNCH',
         profile+' missing or repeated punch '+tags.join(','));
+    }
+    if (act.type === 'SUPLEX_BODY_SLAM') {
+      check(tags.filter(tag=>tag!=='POLE_CLIP').join(',')==='GRAPPLE_LIFT,LAUNCH_WHOOSH,BODY_LANDING',
+        profile+' incorrect slam sequence '+tags.join(','));
     }
     check(tags.includes(targets[act.type]),profile+' '+act.type+' '+tags.join(','));
   }

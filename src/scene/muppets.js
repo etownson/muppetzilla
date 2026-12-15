@@ -64,6 +64,7 @@ export class MuppetPuppet {
     this.spinVelY = 0;
     this.recoveryTimer = 0;
     this.getUpProgress = 0;
+    this.backFall = false;
     this.wallHitCooldown = 0;
     this.groundBounceCount = 0;
     this.lintTrailTimer = 0;
@@ -644,6 +645,11 @@ export class MuppetPuppet {
       this.rightFistSquish = Math.min(0.76, amount);
     } else if (isFist === 'left') {
       this.leftFistSquish = Math.min(0.76, amount);
+    } else if (this.backFall) {
+      // On the back, local depth is vertical. Compress against the road.
+      this.squash.vz -= amount * 4.5;
+      this.squash.vx += amount * 1.8;
+      this.squash.vy += amount * 1.2;
     } else {
       this.squash.vy -= amount * 5.3;
       this.squash.vx += amount * 3.0;
@@ -720,7 +726,7 @@ export class MuppetPuppet {
     this.flyingKick = this.stomping = false;
     const bounce = profileKey === 'authentic' ? 0.19 : profileKey === 'waterlogged' ? 0.1 : 0.05;
     this.vel.multiplyScalar(0.32);
-    if (!stomp && first && speed * bounce > 3.6) {
+    if (!stomp && !this.backFall && first && speed * bounce > 3.6) {
       this.vel.y = speed * bounce;
       this.tumbleVelX *= 0.12;
       this.tumbleVelZ *= 0.12;
@@ -729,6 +735,11 @@ export class MuppetPuppet {
       this.vel.y = 0;
       this.physicsMode = stomp ? 'grounded' : 'tumbled';
       this.recoveryTimer = 0.63;
+      if (this.backFall) {
+        this.backFall = false;
+        this.vel.multiplyScalar(0.52);
+        this.setPoseTargets({ lHipX: 0.06, rHipX: -0.21, lKnee: 0.33, rKnee: 0.83, spinePitch: 0.04 });
+      }
       if (stomp) {
         this.targetPos.copy(this.root.position);
         this.vel.set(0,0,0);
@@ -765,16 +776,23 @@ export class MuppetPuppet {
       this.tumbleZ += this.tumbleVelZ * dt;
       this.root.rotation.y += this.spinVelY * dt;
 
-      // Tuck the chin on back falls and brace the arms on forward falls.
-      this.mouthOpen = 0.72 + Math.sin(time * 14) * 0.14;
-      this.setPoseTargets({
-        pelvisDrop: 0.5,
-        spinePitch: this.tumbleX < 0 ? 0.18 : -0.18,
-        lHipX: -0.75 + Math.sin(time * 5) * 0.17, lKnee: 1.05,
-        rHipX: -0.45 - Math.sin(time * 5) * 0.17, rKnee: 0.95,
-        lShoulderX: -2.2 + Math.sin(time * 5) * 0.16, lShoulderZ: 0.78, lElbow: -0.65, lFist: 0.05,
-        rShoulderX: -2.2 - Math.sin(time * 5) * 0.16, rShoulderZ: -0.78, rElbow: -0.65, rFist: 0.05,
-      });
+      if (this.backFall) {
+        // Keep the shoulders low and the chin tucked for a broad back landing.
+        this.setPoseTargets({ spinePitch: 0.12, lHipX: -0.43, rHipX: -0.66, lKnee: 0.56, rKnee: 0.84,
+          lShoulderX: -0.16, rShoulderX: -0.19, lShoulderZ: -0.85, rShoulderZ: 0.85,
+          lElbow: -0.24, rElbow: -0.29, lFist: 0.14, rFist: 0.14 });
+      } else {
+        // Tuck the chin on back falls and brace the arms on forward falls.
+        this.mouthOpen = 0.72 + Math.sin(time * 14) * 0.14;
+        this.setPoseTargets({
+          pelvisDrop: 0.5,
+          spinePitch: this.tumbleX < 0 ? 0.18 : -0.18,
+          lHipX: -0.75 + Math.sin(time * 5) * 0.17, lKnee: 1.05,
+          rHipX: -0.45 - Math.sin(time * 5) * 0.17, rKnee: 0.95,
+          lShoulderX: -2.2 + Math.sin(time * 5) * 0.16, lShoulderZ: 0.78, lElbow: -0.65, lFist: 0.05,
+          rShoulderX: -2.2 - Math.sin(time * 5) * 0.16, rShoulderZ: -0.78, rElbow: -0.65, rFist: 0.05,
+        });
+      }
 
       if (this.flyingKick || this.stomping) {
         this.setPoseTargets({ lHipX: -0.24, rHipX: -0.18, lKnee: 0.28, rKnee: 0.22, lAnkle: -0.04, rAnkle: -0.04,
@@ -900,6 +918,12 @@ export class MuppetPuppet {
         this.browAnger = 0.85;
         this.resetCombatStance();
       }
+    } else if (this.physicsMode === 'grappled' && this.backFall) {
+      this.browAnger = -0.9;
+      this.setPoseTargets({ spinePitch: 0.13, spineTwist: 0, spineRoll: 0,
+        lHipX: -0.58, rHipX: -0.8, lKnee: 1.04, rKnee: 1.32, lAnkle: -0.4, rAnkle: -0.4,
+        lShoulderX: -0.62, rShoulderX: -0.75, lShoulderZ: -0.63, rShoulderZ: 0.63,
+        lElbow: -1.46, rElbow: -1.3, lFist: 0.24, rFist: 0.24 });
     } else if (this.physicsMode === 'grappled') {
       // Struggling athletically while hoisted overhead!
       this.mouthOpen = 0.78 + Math.sin(time * 16) * 0.14;
@@ -1142,7 +1166,7 @@ export class MuppetBattleDirector {
     const victim = attacker === left ? right : left;
     const sign = attacker === left ? 1 : -1;
     const spacing = {
-      SPEAR_TACKLE: [15, 8], OVERHEAD_HURL: [5, 6.5], SUPLEX_BODY_SLAM: [5, 6.5],
+      SPEAR_TACKLE: [15, 8], OVERHEAD_HURL: [5, 6.5], SUPLEX_BODY_SLAM: [5, 5.25],
       MEGA_UPPERCUT: [5.8, 5.8], FLYING_DROPKICK: [15, 10], TAXI_STOMP: [9, 11],
       BUILDING_HAYMAKER: [16, 7],
     }[type];
@@ -1186,6 +1210,25 @@ export class MuppetBattleDirector {
     return result;
   }
 
+  _supportSlam({ attacker, victim, sign }, weight, lift) {
+    // Project each grip onto the posed fleece surface. Freeze the targets
+    // in chest space on release so the arms don't chase the falling body.
+    const flags = this.phaseFlags;
+    for (const side of [-1,1]) {
+      const arm = side < 0 ? 'left' : 'right';
+      if (!flags.thrown) {
+        const part = side === sign ? victim.chestCore : victim.pelvisMesh;
+        const centre = part.getWorldPosition(new THREE.Vector3());
+        const direction = new THREE.Vector3(-sign, -lift*0.82, -sign*side*(0.68-0.57*lift)).normalize();
+        const local = part.worldToLocal(centre.add(direction));
+        const grip = part.localToWorld(local.setLength(part.geometry.parameters.radius));
+        flags[arm] = attacker.chestPivot.worldToLocal(grip.addScaledVector(direction,0.61));
+      }
+      reach(attacker[arm+'Shoulder'], attacker[arm+'Elbow'], attacker[arm+'HandPivot'],
+        flags[arm], new THREE.Vector3(side*0.78,-1,-0.22), weight);
+    }
+  }
+
   update(dt, time) {
     const act = this.currentAction;
     const { attacker: a, victim: v, sign: s, type } = act;
@@ -1218,7 +1261,9 @@ export class MuppetBattleDirector {
     const cue = (tag, p = a) => this.onImpact?.({ puppet: p, worldPos: p.getTorsoWorldPos(), eventTag: tag });
     const forward = new THREE.Vector3(s, 0, 0);
     let punch;
-    const clinch = type === 'OVERHEAD_HURL' || type === 'SUPLEX_BODY_SLAM';
+    const slam = type === 'SUPLEX_BODY_SLAM';
+    const liftStart = 0.82, release = 2.35;
+    const scoop = slam ? phase(liftStart,1.16) : 0;
     const kick = type === 'FLYING_DROPKICK';
     const launch = (p, x, y, z, roll, tilt, spin) =>
       p.launchBallistic(x, y, z, roll, tilt, spin, this.profileKey);
@@ -1265,11 +1310,51 @@ export class MuppetBattleDirector {
           drive: new THREE.Vector3(0.54*s, 0.84, 0) };
         if (t > 2.81) finish();
       }
-    } else if (clinch) {
-      const slam = type === 'SUPLEX_BODY_SLAM';
+    } else if (slam) {
+      // Scoop the hips and upper back across the thrower's chest. Keep the
+      // load in front, then accelerate it away before letting go.
+      const load = phase(0,0.65);
+      const lift = scoop;
+      const drive = phase(2.04,0.62);
+      if (flag.thrown && v.physicsMode !== 'airborne' && !flag.landed) flag.landed = t;
+      const settle = flag.landed ? phase(flag.landed + 0.12,0.53) : 0;
+      a.facingAngle = s * Math.PI/2;
+      a.setPoseTargets({
+        pelvisDrop: 0.48 + 2.05*(load-lift) + 1.53*(drive-settle),
+        spinePitch: 0.1 + 0.43*load - 0.3*lift + 0.36*drive - 0.49*settle,
+        spineRoll: 0, spineTwist: 0,
+        lShoulderX: -1.2 - 0.84*lift + 1.56*drive - 0.48*settle,
+        rShoulderX: -1.2 - 0.84*lift + 1.56*drive - 0.48*settle,
+        lShoulderZ: -0.15, rShoulderZ: 0.15,
+        lElbow: -0.47 - 0.86*settle, rElbow: -0.47 - 0.86*settle,
+        lFist: 0.29 + 0.55*settle, rFist: 0.29 + 0.55*settle
+      });
+      if (t < liftStart) {
+        v.facingAngle = -s * Math.PI/2;
+        v.setPoseTargets({ spinePitch: -0.05, lShoulderX: -0.84, rShoulderX: -0.8,
+          lElbow: -0.8, rElbow: -0.88, pelvisDrop: 0.52 + 0.42*load });
+      } else if (!flag.thrown) {
+        if (!flag.grab) {
+          flag.grab = { offset: v.root.position.clone().sub(a.root.position),
+            height: v.comY, yaw: v.root.rotation.y };
+          v.physicsMode = 'grappled';
+          v.backFall = true;
+          cue('GRAPPLE_LIFT');
+        }
+        const grip = flag.grab;
+        const turn = phase(liftStart,0.96);
+        const delta = grip.yaw + s*0.52;
+        const unwind = Math.atan2(Math.sin(delta),Math.cos(delta));
+        v.root.rotation.y = grip.yaw - unwind*turn - s*0.24*drive;
+        v.tumbleX = -1.37*phase(0.98,1.04) - 0.14*drive;
+        v.root.position.copy(a.root.position).addScaledVector(grip.offset,1-lift)
+          .addScaledVector(forward, 7.8*lift + 5.0*drive);
+        v.comY = THREE.MathUtils.lerp(grip.height,21.95*a.squash.y,lift) - 5.7*drive;
+      } else if (settle === 1) finish();
+    } else if (type === 'OVERHEAD_HURL') {
       const lift = phase(0.68, 1.04);
       const wind = phase(0, 0.54) - lift;
-      const toward = new THREE.Vector3(s, 0, slam ? 0 : -1.27 * lift).normalize();
+      const toward = new THREE.Vector3(s, 0, -1.27 * lift).normalize();
       a.facingAngle = Math.atan2(toward.x, toward.z);
       a.setPoseTargets({ pelvisDrop: 0.32 + wind * 1.72, spinePitch: 0.09 * wind - lift * 0.23,
         lHipX: -0.25 - wind * 0.6, rHipX: -0.25 - wind * 0.6,
@@ -1291,12 +1376,8 @@ export class MuppetBattleDirector {
       } else if (t >= 2.02 && !flag.thrown) {
         flag.thrown = true;
         a.setPoseTargets({ spinePitch: 0.42, lShoulderX: -1.48, rShoulderX: -1.48 });
-        if (slam) {
-          launch(v, s * 16, -23, 5, 0.2, s * 0.06, -s * 0.48);
-        } else {
-          // Aim across the corner into the street-facing side of a tower.
-          launch(v, s * 29, 6.2, -29, 0.28, -s * 0.3, s * 0.62);
-        }
+        // Aim across the corner into the street-facing side of a tower.
+        launch(v, s * 29, 6.2, -29, 0.28, -s * 0.3, s * 0.62);
         cue('LAUNCH_WHOOSH',v);
       } else if (t > 2.08) finish();
     } else if (type === 'TAXI_STOMP') {
@@ -1363,6 +1444,18 @@ export class MuppetBattleDirector {
       p.update(dt, time, this.profileKey, this.city, handleDynamicCollision);
       if (step && !p.footwork.swing && p.physicsMode === 'grounded' && step.lift > 0.75) {
         this.onStep?.(step.foot.anchor, step.lift / 1.6);
+      }
+    }
+
+    if (slam && act.ready && !act.finished) {
+      const weight = phase(0.04,0.59) - phase(release,0.26);
+      if (weight > 0) this._supportSlam(act,weight,scoop);
+      // Transfer the load once, after the final held pose. Ballistic
+      // integration starts next tick to avoid advancing the release twice.
+      if (!flag.thrown && t >= release) {
+        flag.thrown = true;
+        launch(v,s*13.6,-14,0,-0.14,0,-s*0.86);
+        cue('LAUNCH_WHOOSH',v);
       }
     }
 
