@@ -194,14 +194,17 @@ function frameAction(dt) {
   // corner and the point of contact clear of the other fighter.
   if (mode === 'director' && act.type === 'BUILDING_HAYMAKER') {
     const p = act.attacker;
+    // Swing out over the cross street so the extended arm and the opening
+    // in the facade stay beside the fighter's silhouette through the recoil.
+    const swing = THREE.MathUtils.smoothstep(battle.actionTimer,0,1.35);
     focus.copy(p.root.position);
-    focus.x -= act.sign*3.2;
-    focus.y = 13.8;
+    focus.x -= act.sign*(3.2 + swing*1.6);
+    focus.y = 13.8 + swing*1.2;
     focus.z -= 3;
     controls.target.lerp(focus, shotTime === 0 ? 1 : 1-Math.exp(-dt*5));
-    camera.position.set(-act.sign * 20.5, 8 + shotTime*0.55, 15 + 0.56*p.root.position.z);
+    camera.position.set(-act.sign * (20.5+13*swing), 8 + shotTime*0.55, 15 + 0.56*p.root.position.z);
     const distance = camera.position.distanceTo(controls.target);
-    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(40,30/camera.aspect)/(2*distance)));
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(40-6*swing,30/camera.aspect)/(2*distance)));
     camera.updateProjectionMatrix();
     shotTime += dt;
     return;
@@ -358,6 +361,7 @@ function setMaterialProfile(profileKey) {
   });
 
   city.resetDamage();
+  atmosphere.reset();
   city.setRaining(prof.isRaining);
   battle.setMaterialProfile(profileKey);
   crowd.setMaterialProfile(profileKey);

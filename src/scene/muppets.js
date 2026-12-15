@@ -835,7 +835,9 @@ export class MuppetPuppet {
 
             this.triggerSquash(0.39);
             if (onDynamicCollision) {
-              onDynamicCollision(this, hitPos, b.targetType, 'torso', impactSpeed, normal.clone().negate(), 'WALL_SLAM');
+              const toEdge = normal.x ? b.halfD - Math.abs(hitPos.z - b.z)
+                : b.halfW - Math.abs(hitPos.x - b.x);
+              onDynamicCollision(this, hitPos, b.targetType, 'torso', impactSpeed, normal.clone().negate(), 'WALL_SLAM', toEdge);
             }
             break;
           }
@@ -1159,12 +1161,14 @@ export class MuppetBattleDirector {
     this.startAction(this.queued || sequence[this.cycleIndex++ % sequence.length]);
   }
 
-  _emitImpact(puppet, worldPos, targetType, bodyPart, impactSpeedMS, impactDir, eventTag = null) {
+  _emitImpact(puppet, worldPos, targetType, bodyPart, impactSpeedMS, impactDir, eventTag = null, wallEdgeDistanceM) {
     const result = solveImpact({
       profileKey: this.profileKey,
       bodyPart,
       targetType,
       impactSpeedMS,
+      wallEdgeDistanceM,
+      hasWindows: eventTag === 'WALL_SLAM' || eventTag === 'TOWER_PUNCH',
       contactAreaM2: bodyPart === 'torso' ? 24 : (bodyPart === 'foot' ? 11.5 : 8.5),
     });
 
@@ -1352,9 +1356,7 @@ export class MuppetBattleDirector {
     }
 
     // ---- STEP BOTH TITANS & DYNAMIC COLLISIONS ----
-    const handleDynamicCollision = (puppet, hitPos, targetType, bodyPart, speed, dir, tag) => {
-      this._emitImpact(puppet, hitPos, targetType, bodyPart, speed, dir, tag);
-    };
+    const handleDynamicCollision = (...args) => this._emitImpact(...args);
 
     for (const p of this.puppets) {
       const step = p.footwork.swing;
@@ -1423,7 +1425,7 @@ export class MuppetBattleDirector {
         const result = this._emitImpact(a, surface, target, 'fist', corner ? 19 : jab ? 12 : 23, drive, tag);
         a.triggerSquash(corner ? result.foamSquishStrain : 0.39, arm);
         if (corner) {
-          flag.recoil = !result.structuralBroken;
+          flag.recoil = !result.structuralBroken || result.panesOnly;
         } else if (jab) {
           v.triggerSquash(0.16);
           v.setPoseTargets({ spinePitch: -0.16, spineTwist: s*0.29 });

@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { CityEnvironment } from '../src/scene/city.js';
 import { MuppetBattleDirector } from '../src/scene/muppets.js';
 import { SoundEngine } from '../src/audio/soundEngine.js';
-import { MATERIAL_PROFILES } from '../src/physics/muppetPhysics.js';
+import { MATERIAL_PROFILES, solveImpact } from '../src/physics/muppetPhysics.js';
 
 const report = text => document.getElementById('out').textContent += text+'\n';
 function check(ok, text) {
@@ -96,9 +96,54 @@ for (const profile of Object.keys(MATERIAL_PROFILES)) {
     }
     check(tags.includes(targets[act.type]),profile+' '+act.type+' '+tags.join(','));
   }
-  report(profile+' passed 14 actions, '+city.damageStats.windowsBroken+' windows broken');
+  const broken = city.buildings.flatMap(b => b.facade.cells.filter(c => c.broken));
+  check(broken.length === city.damageStats.windowsBroken, profile+' duplicate window count');
+  check(profile === 'authentic' ? broken.length === 0 : broken.length > 0, profile+' window damage');
+  check(broken.some(c => c.deep) === (profile === 'denseKaiju'), profile+' frame damage');
+  report(profile+' passed 14 actions, '+broken.length+' windows broken');
 }
 report('Max fist centre to contact '+maxGap.toFixed(3)+' m, planted slip '+slip.toFixed(6)+' m');
+
+// Hit the same glazed masonry corner with both heavy materials. Prove that
+// the window actually opens, while the surrounding piers survive glass loss.
+city.resetDamage();
+const corner = new THREE.Vector3(22.5,17,-22.5);
+const { facade, mesh } = city.findNearestBuilding(corner);
+function strike(profileKey) {
+  const result = solveImpact({profileKey, bodyPart:'fist', targetType:'concreteFacade',
+    hasWindows:true, impactSpeedMS:19, contactAreaM2:8.5});
+  city.applyPhysicsImpact(corner,result);
+  return result.outcomeCode;
+}
+function hasWallAt(x) {
+  mesh.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster(new THREE.Vector3(x,17.58,-20),new THREE.Vector3(0,0,-1),0,4);
+  return ray.intersectObject(facade.shaft).length > 0;
+}
+check(hasWallAt(24.2) && strike('waterlogged') === 'GLASS_SHATTER', 'missing window impact');
+check(!hasWallAt(24.2) && hasWallAt(22.7), 'glass loss damaged the masonry');
+const panes = facade.cells.filter(c => c.broken);
+check(new Set(panes.map(c => c.angle)).size === 2 && new Set(panes.map(c => c.row)).size >= 2,
+  'damage should wrap around the corner across multiple floors');
+check(strike('denseKaiju') === 'CONCRETE_SHATTER' && !hasWallAt(22.7), 'frame did not give way');
+const first = city.damageStats.windowsBroken;
+for (let i=0; i<2; i++) strike('denseKaiju');
+check(!facade.cells.some(c => c.caved), 'premature collapse from punches');
+for (let i=0; i<3; i++) strike('denseKaiju');
+check(facade.cells.some(c => c.caved), 'no floor slabs gave way');
+check(city.damageStats.windowsBroken > first && city.damageStats.buildingsCollapsed === 1, 'progressive facade failure');
+check(city.damageStats.windowsBroken === facade.cells.filter(c => c.broken).length, 'recounted broken windows');
+for (let i=0; i<90; i++) city.update(1/90,i/90);
+const batches = [...city.facadeDebris.batches.values()];
+check(batches.some(b => b.mesh.count > 0) && batches.every(b => b.pieces.length <= b.limit), 'debris budget');
+check(facade.sign.position.y < facade.mount.y, 'sign stayed attached');
+for (let i=0; i<900; i++) city.facadeDebris.update(1/90);
+check(batches.every(b => b.pieces.every(p => p.settled && Number.isFinite(p.position.length()))), 'unsettled debris');
+city.resetDamage();
+check(hasWallAt(24.2) && facade.bars.visible && facade.interior.children.length === 0
+  && facade.sign.position.equals(facade.mount) && !city.damageStats.windowsBroken
+  && batches.every(b => !b.mesh.count && !b.pieces.length), 'facade reset');
+report('Corner glazing, structural damage, debris and reset passed');
 const audio = new SoundEngine();
 // Exercise the entire score, including the busy passage and a double landing.
 const duration = 34;

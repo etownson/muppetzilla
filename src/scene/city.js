@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { FacadeDamage, FacadeDebris } from './facadeDamage.js';
 import { wetStreet, facadeDetails } from './atmosphere.js';
 import {
   createGlassTowerTextures,
@@ -29,7 +30,7 @@ export class CityEnvironment {
     this.props = [];
     this.trees = [];
     this.smudgeDecals = [];
-
+    this.facadeDebris = new FacadeDebris(this.group);
 
     // Dynamic physics particles (lint tufts, blown papers, glass/concrete shards)
     this.particles = [];
@@ -209,7 +210,7 @@ export class CityEnvironment {
           totalEmissiveRadiance += lit * diffuseColor.rgb * 1.9;
         `);
       };
-      facadeDetails(bGroup,s);
+      const details = facadeDetails(bGroup,s);
       // Main shaft
       const shaftH = s.h - 4.8;
       const shaft = new THREE.Mesh(
@@ -306,7 +307,7 @@ export class CityEnvironment {
         baseZ: s.z,
         shakeTime: 0,
         shakeAmp: 0,
-        cracks: 0,
+        facade: new FacadeDamage(s, shaft, details),
       });
     }
   }
@@ -764,27 +765,16 @@ export class CityEnvironment {
         b.shakeTime = 0.25;
         b.shakeAmp = impactResult.bodyPart === 'torso' ? 0.06 : 0.03;
       }
-    } else if (outcomeCode === 'GLASS_SHATTER') {
+    } else if (outcomeCode === 'GLASS_SHATTER' || outcomeCode === 'CONCRETE_SHATTER') {
       const b = this.findNearestBuilding(worldPos);
-      this.damageStats.windowsBroken += Math.floor(3 + impactResult.damageLevel * 10);
-      this.spawnDebrisBurst(worldPos, 0x8cc7e8, 28, true);
       if (b) {
-        this._spawnShatteredWindowPatch(b, worldPos);
-        b.shakeTime = 0.45;
-        b.shakeAmp = 0.24;
-      }
-    } else if (outcomeCode === 'CONCRETE_SHATTER') {
-      const b = this.findNearestBuilding(worldPos);
-      this.damageStats.windowsBroken += 6;
-      this.spawnDebrisBurst(worldPos, 0x8a8278, 36, false);
-      if (b) {
-        b.cracks++;
-        this._spawnShatteredWindowPatch(b, worldPos, 0x262422);
-        b.shakeTime = 0.6;
-        b.shakeAmp = 0.42;
-        if (b.cracks >= 4) {
-          this.damageStats.buildingsCollapsed++;
-        }
+        const origin = new THREE.Vector3(b.x, b.mesh.position.y, b.z);
+        const damage = b.facade.strike(worldPos.clone().sub(origin), impactResult);
+        this.damageStats.windowsBroken += damage.fresh.length;
+        if (damage.collapse) this.damageStats.buildingsCollapsed++;
+        this.facadeDebris.burst(origin, damage);
+        b.shakeTime = damage.structural ? 0.65 : 0.46;
+        b.shakeAmp = damage.structural ? 0.4 : 0.22;
       }
     } else if (outcomeCode === 'CAR_BOUNCED' || outcomeCode === 'CAR_DENTED' || outcomeCode === 'CAR_CRUSHED') {
       const car = this.findNearestVehicle(worldPos, 9.5);
@@ -941,25 +931,6 @@ export class CityEnvironment {
     }
   }
 
-  _spawnShatteredWindowPatch(building, worldPos, colorHex = 0x111519) {
-    const lx = worldPos.x - building.x;
-    const lz = worldPos.z - building.z;
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide });
-    const patch = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.6), mat);
-    const y = THREE.MathUtils.clamp(worldPos.y, 4.0, building.height - 3);
-
-    if (Math.abs(lx) > Math.abs(lz)) {
-      const sign = Math.sign(lx) || 1;
-      patch.position.set(building.x + sign * (building.halfW + 0.16), y, THREE.MathUtils.clamp(worldPos.z, building.z - building.halfD + 2, building.z + building.halfD - 2));
-      patch.rotation.y = sign > 0 ? Math.PI / 2 : -Math.PI / 2;
-    } else {
-      const sign = Math.sign(lz) || 1;
-      patch.position.set(THREE.MathUtils.clamp(worldPos.x, building.x - building.halfW + 2, building.x + building.halfW - 2), y, building.z + sign * (building.halfD + 0.16));
-      patch.rotation.y = sign > 0 ? 0 : Math.PI;
-    }
-    this._placeDecal(patch);
-  }
-
   spawnLintBurst(pos, colorHex, count = 18) {
     for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({
@@ -1110,8 +1081,12 @@ export class CityEnvironment {
       mesh.material.dispose();
     }
     this.particles.length = 0;
+    this.facadeDebris.reset();
     for (const b of this.buildings) {
-      b.shakeTime = b.shakeAmp = b.cracks = 0;
+      b.facade.reset();
+      b.mesh.position.x = b.baseX;
+      b.mesh.position.z = b.baseZ;
+      b.shakeTime = b.shakeAmp = 0;
     }
     for (const d of this.smudgeDecals) {
       this.group.remove(d);
@@ -1152,8 +1127,10 @@ export class CityEnvironment {
   }
 
   update(dt, time) {
-    // 1. Update building subtle vibrations
+    // 1. Building vibrations, detaching signs and falling facade fragments
+    this.facadeDebris.update(dt);
     for (const b of this.buildings) {
+      b.facade.update(dt);
       if (b.shakeTime > 0) {
         b.shakeTime = Math.max(0, b.shakeTime - dt);
         const s = b.shakeAmp * (b.shakeTime / 0.5);

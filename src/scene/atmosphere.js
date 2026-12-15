@@ -93,7 +93,7 @@ export function facadeDetails(group, spec) {
   }
   bars.count = count;
   group.add(bars);
-  if (!shop) return;
+  if (!shop) return { bars };
   const letters = masonry ? 'HOTEL' : 'METRO';
   const c = document.createElement('canvas');
   c.width = 128;
@@ -115,6 +115,7 @@ export function facadeDetails(group, spec) {
   const sign = new THREE.Mesh(new THREE.BoxGeometry(2.25,13.5,0.65),[material,material,material,material,light,light]);
   sign.position.set(-Math.sign(x)*(w/2+1.15),13,-Math.sign(z)*(d/2-3));
   group.add(sign);
+  return { bars, sign };
 }
 
 export class Atmosphere {
@@ -148,9 +149,12 @@ export class Atmosphere {
 
   burst(pos, result) {
     const ground = pos.y < 3;
+    const concrete = result.outcomeCode === 'CONCRETE_SHATTER';
+    const shatter = concrete || result.outcomeCode === 'GLASS_SHATTER';
     const strength = result.visualSpectacle * (result.structuralBroken ? 1.4 : 1);
     if (ground) this.waves.push({ pos:pos.clone(), radius:0, strength });
-    for (let i = 0; i < (ground ? 24 : 12); i++) {
+    const count = shatter ? (concrete ? 38 : 25) : ground ? 24 : 12;
+    for (let i = 0; i < count; i++) {
       const p = this.dust[this.next++ % this.dust.length];
       const a = i * 2.4;
       const speed = (6 + Math.random()*12) * strength;
@@ -162,9 +166,23 @@ export class Atmosphere {
       p.sprite.position.copy(pos).addScaledVector(p.vel,0.08);
       if (ground) p.sprite.position.y = 0.5;
       p.sprite.material.color.setHex(this.city.rainPoints.visible ? 0xadcde0 : ground ? 0xbda79b : 0xffdaaa);
+      if (shatter) {
+        // Spread dust through the damaged stories. Heavy grit hangs around
+        // the break longer than the fine mist from the glass.
+        p.sprite.position.y += (Math.random()-0.5)*(result.bodyPart === 'torso' ? 14 : 9);
+        p.vel.y -= 4;
+        p.life *= concrete ? 1.85 : 1.15;
+        p.opacity = concrete ? 0.49 : 0.27;
+        p.sprite.material.color.setHex(concrete ? 0xcfb89e : 0xb5e3ff);
+      }
       p.sprite.material.rotation = a;
       p.sprite.visible = true;
     }
+  }
+
+  reset() {
+    for (const p of this.dust) p.sprite.visible = false;
+    this.waves.length = 0;
   }
 
   update(dt) {

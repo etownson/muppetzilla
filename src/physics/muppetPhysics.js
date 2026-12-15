@@ -202,11 +202,12 @@ export function solveImpact({
   targetType = 'curtainGlass',
   impactSpeedMS = 12,
   contactAreaM2 = 9.0,
+  wallEdgeDistanceM = Infinity,
+  hasWindows = false,
   foamThicknessM = 1.6,
 }) {
   const specs = computePuppetSpecs(profileKey);
   const p = specs.profile;
-  const thresh = TARGET_THRESHOLDS[targetType] || TARGET_THRESHOLDS.curtainGlass;
 
   let effectiveMass = specs.fistMassKg;
   let area = contactAreaM2;
@@ -221,6 +222,10 @@ export function solveImpact({
     effectiveMass = specs.torsoMassKg;
     // An 80ft hollow foam torso (~7.8m diameter) flattens & wraps over a huge ~48 m^2 cushion patch!
     area = Math.max(contactAreaM2, p.id === 'denseKaiju' ? 22.0 : 48.0);
+    // Clip the flattened contact patch (about 5 m tall) at the facade edge.
+    // The rest of the torso wraps around the corner during the rebound.
+    const patchWidth = area / 5;
+    area *= Math.min(1, 0.5 + Math.max(0, wallEdgeDistanceM) / patchWidth);
     thickness = p.id === 'denseKaiju' ? 1.6 : 4.8;
   } else if (bodyPart === 'knee' || bodyPart === 'armRod') {
     // Glancing plush knee/leg wrap around a thin streetlamp pole
@@ -285,6 +290,12 @@ export function solveImpact({
   let alarmTriggered = false;
   let lintShedKg = p.shedsLint ? Math.min(2.8, 0.18 + (kineticEnergyJ / 15000) * 0.45) : 0;
 
+  // A glazed masonry bay can lose its windows while the surrounding wall holds.
+  const panesOnly = hasWindows && targetType === 'concreteFacade'
+    && peakStressKPa < TARGET_THRESHOLDS.concreteFacade.crackStressKPa
+    && peakStressKPa >= TARGET_THRESHOLDS.curtainGlass.yieldStressKPa;
+  if (panesOnly) targetType = 'curtainGlass';
+  const thresh = TARGET_THRESHOLDS[targetType] || TARGET_THRESHOLDS.curtainGlass;
   if (targetType === 'concreteFacade') {
     if (peakStressKPa >= thresh.crackStressKPa) {
       damageLevel = Math.min(1.0, (peakStressKPa / thresh.crackStressKPa) * 0.55);
@@ -301,7 +312,8 @@ export function solveImpact({
       damageLevel = Math.min(1.0, 0.5 + (peakStressKPa - thresh.yieldStressKPa) / (thresh.yieldStressKPa * 2));
       structuralBroken = true;
       outcomeCode = 'GLASS_SHATTER';
-      summary = `Shattered glass (${peakStressKPa.toFixed(1)} kPa > ${thresh.yieldStressKPa} kPa yield)!`;
+      summary = panesOnly ? `Windows shattered at ${peakStressKPa.toFixed(1)} kPa. Masonry held.`
+        : `Shattered glass (${peakStressKPa.toFixed(1)} kPa > ${thresh.yieldStressKPa} kPa yield)!`;
     } else {
       damageLevel = 0.01;
       outcomeCode = 'GLASS_SMUDGE';
@@ -378,7 +390,7 @@ export function solveImpact({
     profileKey,
     bodyPart,
     targetType,
-    targetLabel: thresh.label,
+    targetLabel: panesOnly ? 'Masonry Tower Windows' : thresh.label,
     yieldStressKPa: thresh.yieldStressKPa,
     effectiveMassKg: effectiveMass,
     impactSpeedMS: vEff,
@@ -389,6 +401,7 @@ export function solveImpact({
     contactDurationS,
     damageLevel,
     structuralBroken,
+    panesOnly,
     alarmTriggered,
     outcomeCode,
     summary,
