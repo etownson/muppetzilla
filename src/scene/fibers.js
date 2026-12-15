@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // Tapered ribbons rooted on the animated surface. Neighbouring strands follow
 // the same comb direction, but vary in length, tint and curl.
-export function fleecePile(mesh, material, count, length, mane = false) {
+export function fleecePile(mesh, material, count, length, { mane = false, includeRoot } = {}) {
   const { position, normal } = mesh.geometry.attributes;
   const index = mesh.geometry.index;
   const root = new THREE.Vector3(), n = root.clone(), tip = root.clone();
@@ -23,6 +23,7 @@ export function fleecePile(mesh, material, count, length, mane = false) {
     let u = Math.random(), v = Math.random();
     if (u + v > 1) { u = 1 - u; v = 1 - v; }
     sample(position,face,u,v,root);
+    if (includeRoot && !includeRoot(root)) continue;
     sample(normal,face,u,v,n);
     n.normalize();
     if (mane && (n.y < -0.27 || (n.z > 0.46 && n.y < 0.68))) continue;

@@ -350,25 +350,28 @@ export class MuppetPuppet {
     // Tailored open felt brawler vest / jacket panels hugging the ribcage!
     for (const side of [-1, 1]) {
       const vestFront = new THREE.Mesh(new RoundedBoxGeometry(2.28, 6.35, 1.54, 4, 0.64), vestMat);
-      vestFront.position.set(side * 2.1, 0.9, 2.05);
+      vestFront.position.set(side * 2.1, 0.9, 2.36);
       vestFront.rotation.y = side * 0.28;
       vestFront.castShadow = true;
       this.chestPivot.add(vestFront);
 
       // Lapel / accent trim stripe
       const lapel = new THREE.Mesh(new RoundedBoxGeometry(0.35, 5.6, 0.35, 2, 0.16), accentMat);
-      lapel.position.set(side * 1.15, 1.15, 2.8);
+      lapel.position.set(side * 1.15, 1.15, 3.25);
       lapel.rotation.z = -side * 0.1;
       this.chestPivot.add(lapel);
     }
     const vestBack = new THREE.Mesh(new THREE.CylinderGeometry(3.78, 3.22, 6.2, 40, 1, true, Math.PI * 0.11, Math.PI * 1.78), vestMat);
     vestBack.scale.set(1.18, 1, 0.94);
-    vestMat.side = THREE.DoubleSide;;
+    vestMat.side = THREE.DoubleSide;
     vestBack.position.set(0, 0.85, -0.15);
     vestBack.castShadow = true;
     this.chestPivot.add(vestBack);
 
-    fleecePile(chestCore, furTuftMat, 3500, 0.44);
+    // Leave room for strands to bend without crossing the lapels or collar seam.
+    fleecePile(chestCore, furTuftMat, 3500, 0.44, {
+      includeRoot: ({ x, y, z }) => y > 2.3 || (z > 0 && Math.abs(x) < 0.57)
+    });
     const collarPile = pileMaterial(this.accentColor);
 
     // Character accessories (bowtie or shaggy collar mane)
@@ -445,8 +448,10 @@ export class MuppetPuppet {
       setGrip(fingers, 0.85);
       handPivot.add(fingers);
 
-      for (const mesh of [deltoid,upperArm,forearm]) fleecePile(mesh,furTuftMat,2000,0.34);
-      fleecePile(palm,furTuftMat,1300,0.13);
+      for (const mesh of [deltoid,upperArm]) fleecePile(mesh,furTuftMat,2000,0.34);
+      // Stop the pile on either side of the wrist wrap.
+      fleecePile(forearm,furTuftMat,2000,0.34, { includeRoot: root => root.y > -0.72 });
+      fleecePile(palm,furTuftMat,1300,0.13, { includeRoot: root => root.y < 0.24 });
       return { shoulder, elbow, handPivot, fingers, palm };
     };
 
@@ -525,7 +530,7 @@ export class MuppetPuppet {
 
     // Shaggy plush mop-top hair reaching 24.38m (80 ft)!
     fleecePile(skull, furTuftMat, 9500, 0.42);
-    fleecePile(skull, furTuftMat, 16000, this.hasEars ? 1.48 : 1.15, true);
+    fleecePile(skull, furTuftMat, 16000, this.hasEars ? 1.48 : 1.15, { mane: true });
     fleecePile(snout, furTuftMat, 3300, 0.22);
     fleecePile(jawOuter, furTuftMat, 2600, 0.31);
     this.headPivot.scale.setScalar(1.16);

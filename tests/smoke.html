@@ -1,11 +1,26 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Midtown simulation checks</title>
-<script type="importmap">
-{"imports":{
+<script>
+// Give local modules one URL per run so a cached city cannot be paired with
+// newer facade checks. Keep the pinned Three.js dependencies cacheable.
+const imports = {
   "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-}}
+};
+const run = Date.now();
+for (const module of [
+  'audio/soundEngine', 'physics/muppetPhysics', 'scene/atmosphere', 'scene/city',
+  'scene/facadeDamage', 'scene/fibers', 'scene/hands', 'scene/kinematics',
+  'scene/muppets', 'scene/textures'
+]) {
+  const path = '../src/' + module + '.js';
+  imports[path] = path + '?run=' + run;
+}
+const map = document.createElement('script');
+map.type = 'importmap';
+map.textContent = JSON.stringify({ imports });
+document.head.append(map);
 </script>
 <h1>Simulation checks</h1>
 <pre id="out"></pre>

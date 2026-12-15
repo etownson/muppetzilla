@@ -34,9 +34,8 @@ function digit(path, reference, radius, positions, normals, uv, indices) {
   }
 }
 
-function fingerPath(side, index, curl) {
+function fingerPath(index, curl, outer) {
   const points = [];
-  const outer = index === side;
   const length = index === 0 ? 1.87 : outer ? 1.62 : 1.78;
   const point = new V(index*0.73, index === 0 ? -0.84 : -0.74, -0.24);
   points.push(point.clone());
@@ -53,7 +52,7 @@ function fingerPath(side, index, curl) {
 }
 
 function thumbPath(side, curl) {
-  const point = (x,y,z) => new V(-side*x,y,z);
+  const point = (x,y,z) => new V(side*x,y,z);
   return new THREE.CubicBezierCurve3(
     point(0.76,0.12,0.3),
     point(1.31,0.03,0.47+0.44*curl),
@@ -72,7 +71,9 @@ export function buildFingers(side, material) {
     const positions = [], normals = [];
     const data = [positions, normals, uv, pose === 0 ? indices : null];
     for (let index = -1; index <= 1; index++) {
-      digit(fingerPath(side,index,curl), new V(1,0,0), index === side ? 0.405 : 0.43, ...data);
+      // Palms face +Z, so the thumb is on the arm side and the pinky opposite.
+      const outer = index === -side;
+      digit(fingerPath(index,curl,outer), new V(1,0,0), outer ? 0.405 : 0.43, ...data);
     }
     digit(thumbPath(side,curl), new V(0,1,0), 0.46, ...data);
     for (const [name, values] of [['position',positions],['normal',normals]]) {
